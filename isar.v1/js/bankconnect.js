@@ -99,7 +99,7 @@ async function readServerReply(reply) {
     if (reply.ok && data && data.ok) return data;
     if (data && typeof data.error === 'string' && data.error) throw new Error(data.error);
     if (reply.status === 401) throw new Error('Sign in to Isar first.');
-    if (reply.status === 503) throw new Error('Isar can\'t check your sign-in right now. Try again in a minute.');
+    if (reply.status === 503) throw new Error('Couldn\'t check your sign-in. Try again shortly.');     // not "signed out": that's 401
     if (reply.ok) throw new Error('Isar\'s server sent an answer it couldn\'t read. Try again later.');
     throw new Error('Isar\'s server had a problem (' + reply.status + '). Try again later.');
 }
@@ -326,6 +326,7 @@ const BANK_TX_FIRST_DAYS = [730, 89];
 const BANK_TX_OVERLAP_DAYS = 10;
 const BANK_TX_RETRY_MS = 30 * 60 * 1000;     // after a refusal, wait before asking the bank again
 const bankTxFailedAt = {};                     // account uid -> when its last read failed (this visit)
+const bankTxSkipped = {};                      // account uid -> entries the last read couldn't use (this visit)
 
 function isoDaysAgo(days) {
     const day = new Date();
@@ -384,6 +385,8 @@ async function syncBankTransactions(account) {
             const incoming = Array.isArray(data.transactions) ? data.transactions : [];
             if (!incoming.length && i < tries.length - 1) continue;   // some banks answer a too-long range with nothing
             const truncated = data.truncated === true;
+            // Bank entries the server couldn't read safely (e.g. no in/out marker): told, never hidden.
+            bankTxSkipped[key] = Array.isArray(data.skipped) ? data.skipped.filter(s => typeof s === 'string' && s) : [];
             account.transactions = mergeBankTransactions(account.transactions, incoming, from, truncated);
             account.txFetchedAt = Date.now();
             // A cut-short list isn't a complete read, so the next read starts from the last complete one.
@@ -535,9 +538,7 @@ async function syncConnectedBanks() {
             const fetchedBefore = account.txFetchedAt;
             if (await syncBankTransactions(account)) changed = true;
             if (rebuildHistoryFromTransactions(account, account.txFetchedAt !== fetchedBefore)) changed = true;
-            if (account.txTruncated) {
-                problems.push((account.bankName || 'A bank') + ' · ' + account.name + ': the bank sent too many transactions at once, so some are missing. Past balances aren\'t worked out until a full list arrives.');
-            }
+            problems.push(...bankTransactionProblems(account));
         }
 
         if (changed) { saveLinkedAccounts(); refreshAfterAccountChange(); refreshAccountTransactions(); }
@@ -546,6 +547,24 @@ async function syncConnectedBanks() {
     } finally {
         bankSyncRunning = false;
     }
+}
+
+// What went wrong reading one account's transactions, in words, for the bank problems list.
+// A refused read (e.g. "That account isn't part of this bank connection") is listed too, not only
+// shown under its transactions. Skipped: no internet (it retries quietly) and an expired
+// approval (that has its own message).
+function bankTransactionProblems(account) {
+    const label = (account.bankName || 'A bank') + ' · ' + account.name + ': ';
+    const problems = [];
+    if (account.txTruncated) {
+        problems.push(label + 'the bank sent too many transactions at once, so some are missing. Past balances aren\'t worked out until a full list arrives.');
+    }
+    const skipped = bankTxSkipped[account.provider + ':' + account.bankAccountId] || [];
+    if (skipped.length) problems.push(label + 'some transactions couldn\'t be read and aren\'t counted: ' + skipped.join('; '));
+    if (account.txError && account.txError !== 'consent_expired' && navigator.onLine !== false) {
+        problems.push(label + 'couldn\'t read its transactions: ' + account.txError);
+    }
+    return problems;
 }
 
 // Puts one account from the server into Isar. Returns 'changed', nothing (no change), or a

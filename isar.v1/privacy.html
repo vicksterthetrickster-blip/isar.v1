@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- The public privacy policy, needed as a URL by providers (Enable Banking, Basiq) and for
+<!-- The public privacy policy, needed as a URL by providers (Enable Banking, BankSync, SnapTrade) and for
      anyone checking Isar out. KEEP IT TRUE: update this page whenever data goes somewhere
      new. The in-app version (js/support.js, openPrivacy) must say the same things. -->
 <html lang="en">
@@ -23,7 +23,7 @@
 <main>
     <a class="top" href="/">‹ Back to Isar</a>
     <h1>Privacy policy</h1>
-    <p class="updated">Last updated 15 November 2026 · Plain English, kept deliberately short</p>
+    <p class="updated">Last updated 5 December 2026 · Plain English, kept deliberately short</p>
 
     <div class="key"><strong>The short version:</strong> Isar is a read-only net worth tracker. It never holds or moves money, it can never spend, transfer or withdraw anything, and it never sees your bank password. Your data belongs to you and is never sold or shared for advertising.</div>
 
@@ -34,10 +34,15 @@
     <p>In your Isar account, hosted with Supabase on servers in Europe. Access rules ensure each person can only ever read their own data. A copy is kept on your own device so the app opens instantly and works offline; signing out removes that copy.</p>
 
     <h2>Bank connections are read-only</h2>
-    <p>When bank connections are available, they use official open-banking systems (such as PSD2 in Europe and the Consumer Data Right in Australia): you log in on <em>your bank's own page</em>, approve read-only access, and can revoke it at any time. Isar never receives or stores your bank credentials, and the connection cannot move money.</p>
+    <p>Bank connections use official open-banking systems (such as PSD2 in Europe and the Consumer Data Right in Australia): you log in on <em>your bank's own page</em>, approve read-only access, and can revoke it at any time. Isar never receives or stores your bank credentials, and the connection cannot move money.</p>
+    <p>When you connect a bank, Isar's server keeps a record of that connection in your Isar account: the bank's name and country, the connection's reference and expiry date, and each account's name, currency, the provider's id for it and, if the bank gives one, its IBAN. Balances and transactions are fetched from the provider when the app updates, and saved with the rest of your data in your Isar account.</p>
+
+    <h2>Bank connection providers</h2>
+    <p><strong>Enable Banking</strong> connects European banks. Isar's server tells it which bank you picked and, while you're using the app, passes on your device's internet address, browser type and language (banks ask for these). It sends back your accounts, balances and transactions.</p>
+    <p><strong>BankSync</strong> connects Australian banks and sends back accounts, balances and transactions. <strong>SnapTrade</strong> connects brokers and crypto exchanges and sends back accounts, balances and holdings. Today these two are only switched on for Isar's owner, for testing.</p>
 
     <h2>Services Isar relies on</h2>
-    <p>Supabase (sign-in and data storage, Europe) · Vercel (hosting) · Frankfurter (European Central Bank exchange rates) · CoinGecko (crypto prices) · Logo.dev (bank logos — it receives a bank's website address, never anything about you) · Enable Banking (read-only bank connections in Europe, once enabled). None of them are given your data to use for their own purposes.</p>
+    <p>Supabase (sign-in and data storage, Europe) · Vercel (hosting) · Frankfurter (European Central Bank exchange rates) · CoinGecko (crypto prices) · Logo.dev (bank logos — it receives a bank's website address, never anything about you) · Enable Banking, BankSync and SnapTrade (read-only bank and investment connections, above). None of them are given your data to use for their own purposes.</p>
 
     <h2>What Isar doesn't do</h2>
     <p>No selling of data. No advertising. No profiling. No financial advice — figures are for tracking only and may be imperfect; exchange rates are daily reference rates, not the rates your bank offers.</p>

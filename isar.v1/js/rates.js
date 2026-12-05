@@ -56,15 +56,15 @@ function updateRatesStatus() {
             (ratesNotPublished.length ? ' · not updated: ' + ratesNotPublished.join(', ') : '');
     } else if (ratesAreLive) {
         main.innerText = 'Couldn\u2019t refresh \u00b7 using last rates';
-        main.style.color = '#71717A';
+        main.style.color = '#8A8A93';
         sub.innerText = 'ECB fixing: ' + formatRateDate(ratesAsOf) + ' \u00b7 tap \u27f3 to retry';
     } else if (ratesAsOf) {
         main.innerText = 'Offline \u00b7 using saved rates';
-        main.style.color = '#71717A';
+        main.style.color = '#8A8A93';
         sub.innerText = 'ECB fixing: ' + formatRateDate(ratesAsOf) + ' \u00b7 tap \u27f3 to retry';
     } else {
         main.innerText = 'Offline \u00b7 fallback rates';
-        main.style.color = '#71717A';
+        main.style.color = '#8A8A93';
         sub.innerText = 'Couldn\u2019t reach the rate service \u00b7 tap \u27f3';
     }
     restartAnimation(document.getElementById('rates-status'), 'status-swap');
@@ -79,7 +79,7 @@ function setRatesRefreshingUI(on) {
     if (!main || !sub) return;
     if (on) {
         main.innerText = 'Refreshing rates\u2026';
-        main.style.color = '#71717A';
+        main.style.color = '#8A8A93';
         main.classList.add('pulsing');
         sub.innerText = 'Fetching the latest ECB rates';
     } else {
@@ -286,7 +286,7 @@ function renderCurrencyMenu() {
         const activeClass = code === activeCurrency ? ' active' : '';
         return `<button class="dropdown-item${activeClass}" data-id="${escapeHTML(code)}" onclick="selectCurrency(this.dataset.id)">` +
                `<span>${meta.flag} ${code}</span>` +
-               `<span style="color:#71717A">${value < 0 ? '−' : ''}${meta.symbol}${Math.abs(Math.round(value)).toLocaleString('en-US')}</span>` +
+               `<span style="color:#8A8A93">${value < 0 ? '−' : ''}${meta.symbol}${Math.abs(Math.round(value)).toLocaleString('en-US')}</span>` +
                `</button>`;
     }).join('');
 }

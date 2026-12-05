@@ -304,7 +304,6 @@ function initGlobe() {
 // --- Under the globe: the list of places, and the currency move calculator ---
 function renderGlobeTab() {
     const holdings = globeHoldings = getHoldings();
-    const meta = CURRENCY_META[activeCurrency];
     const debts = convertFromBase(getDebtsTotalAUD(), activeCurrency);
     document.getElementById('globe-summary').innerText = holdings.length
         ? holdings.length + (holdings.length === 1 ? ' currency' : ' currencies') + ' · ' + formatAmount(holdings.reduce((sum, g) => sum + g.value, 0), activeCurrency, true) + ' in assets'

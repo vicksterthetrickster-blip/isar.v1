@@ -331,7 +331,10 @@ function openHolding(id) {
     const { account, holding } = found;
     const gain = holdingGain(holding);
     const cash = holding.kind === 'cash';
-    const share = account.balance > 0 ? holdingValueIn(holding, account.currency) / account.balance * 100 : 0;
+    // Share of what the account owns (its positive holdings); money owed has no share.
+    const owned = account.holdings.filter(h => !isOwedHolding(h)).reduce((sum, h) => sum + holdingValueIn(h, account.currency), 0);
+    const owed = isOwedHolding(holding);
+    const share = !owed && owned > 0 ? holdingValueIn(holding, account.currency) / owned * 100 : 0;
     const gainSign = gain && gain.amount >= 0 ? '+' : '';
 
     openInfoScreen(holding.symbol,
@@ -346,7 +349,7 @@ function openHolding(id) {
             (cash ? '' : infoRowHTML('Price', formatHoldingPrice(holding.price, holding.currency))) +
             (cash ? '' : infoRowHTML('Price from', priceSourceText(holding))) +
             (holding.currency === account.currency ? '' : infoRowHTML('In ' + account.currency, '≈ ' + formatAmount(holdingValueIn(holding, account.currency), account.currency, true))) +
-            infoRowHTML('Share of account', share.toFixed(1) + '%') +
+            (owed ? infoRowHTML('Counts as', 'Money owed, taken off the account\'s value') : infoRowHTML('Share of account', share.toFixed(1) + '%')) +
             infoRowHTML('Account', account.name) +
         '</div>' +
         (gain

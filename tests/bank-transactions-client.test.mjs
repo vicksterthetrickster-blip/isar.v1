@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadBrowser, scriptOrder, plain } from './helpers/load-browser.mjs';
+import { loadBrowser, scriptOrder, read, plain } from './helpers/load-browser.mjs';
 
 const APP_FILES = scriptOrder().filter(f => f !== 'main.js');
 const DAY = 24 * 60 * 60 * 1000;
@@ -172,7 +172,8 @@ test('V4: readServerReply returns good answers and turns failures into plain mes
     assert.deepEqual(plain(await app.readServerReply(reply(200, { ok: true, x: 1 }))), { ok: true, x: 1 });
     await assert.rejects(app.readServerReply(reply(403, { ok: false, error: 'consent_expired' })), { message: 'consent_expired' });
     await assert.rejects(app.readServerReply(reply(401, '<html>')), { message: 'Sign in to Isar first.' });
-    await assert.rejects(app.readServerReply(reply(503, '<html>')), /can't check your sign-in/);
+    await assert.rejects(app.readServerReply(reply(503, '<html>')), { message: 'Couldn\'t check your sign-in. Try again shortly.' });
+    await assert.rejects(app.readServerReply(reply(503, { ok: false, error: 'Couldn\'t check your sign-in. Try again shortly.' })), /Try again shortly/);
     await assert.rejects(app.readServerReply(reply(502, 'Bad gateway')), /had a problem \(502\)/);
     await assert.rejects(app.readServerReply(reply(200, 'not json')), /couldn't read/);
 });
@@ -184,4 +185,37 @@ test('V5: a server call that takes too long gives up with a plain message', asyn
         }
     });
     await assert.rejects(app.fetchWithTimeout('/api/bank-sync', {}), /took too long/);
+});
+
+// --- Server contract: skipped entries, refused reads, margin debt ---
+
+test('skipped entries and a refused read are listed as bank problems (not only under the account)', async () => {
+    const { app } = appWithServer([{ ok: true, truncated: false, transactions: [], skipped: ['2 Nov, 12.00: no in/out marker'] }]);
+    app.navigator.onLine = true;
+    const account = { provider: 'enablebanking', bankAccountId: 'u1', bankName: 'Bank', name: 'Main', txFetchedAt: Date.now() - 7 * 60 * 60 * 1000, transactions: [] };
+    await app.syncBankTransactions(account);
+    assert.match(app.bankTransactionProblems(account).join(), /couldn't be read and aren't counted: 2 Nov, 12.00: no in\/out marker/);
+
+    app.callServer = async () => { throw new Error('That account isn\'t part of this bank connection. Connect the bank again.'); };
+    const other = { provider: 'enablebanking', bankAccountId: 'u2', bankName: 'Bank', name: 'Other', transactions: [], txFetchedAt: 0 };
+    await app.syncBankTransactions(other);
+    assert.match(app.bankTransactionProblems(other).join(), /isn't part of this bank connection/);
+
+    other.txError = 'consent_expired';                    // has its own "approve again" message
+    assert.deepEqual(plain(app.bankTransactionProblems(other)), []);
+});
+
+test('a broker\'s margin loan (negative cash holding) lowers the account\'s value', () => {
+    const app = loadBrowser(APP_FILES);
+    const result = app.applyIncomingInvestment({
+        provider: 'snaptrade', uid: 's1', bank: 'Broker', name: 'Margin', currency: 'AUD', investments: true,
+        holdings: [
+            { symbol: 'AUD', name: 'Cash', kind: 'cash', quantity: 1000, price: 1, currency: 'AUD' },
+            { symbol: 'AUD', name: 'Owed to broker (margin)', kind: 'cash', quantity: -400, price: 1, currency: 'AUD' }
+        ]
+    });
+    assert.equal(result, 'changed');
+    const account = plain(read(app, 'ACCOUNTS').find(a => a.id === 'snaptrade-s1'));
+    assert.equal(account.holdings.length, 2, 'the negative line is kept, not dropped');
+    assert.equal(account.balance, 600);
 });
