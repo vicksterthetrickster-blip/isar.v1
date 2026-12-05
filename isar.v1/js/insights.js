@@ -119,7 +119,7 @@ function renderInsightsTab() {
     document.getElementById('recurring-card').hidden = !recurring.length;
     document.getElementById('recurring-total').innerText = symbol + Math.round(recurring.reduce((sum, r) => sum + r.yearly, 0)).toLocaleString('en-US') + ' a year';
     document.getElementById('recurring-list').innerHTML = recurring.map(r =>
-        '<div class="tx-row" onclick="openAccount(\'' + r.account.id + '\')">' +
+        '<div class="tx-row" role="button" tabindex="0" data-id="' + escapeHTML(r.account.id) + '" onclick="openAccount(this.dataset.id)">' +
             '<span class="tx-name">' + escapeHTML(r.description) + '<small>' + escapeHTML(r.category || '') + ' · ' + escapeHTML(r.account.name) + '</small></span>' +
             '<span class="tx-amount">' + symbol + Math.round(r.yearly).toLocaleString('en-US') + '<small class="per-year">a year</small></span>' +
         '</div>'
@@ -149,7 +149,7 @@ function leakChartHTML(bars) {
     const summary = bars.filter(b => b.cost).map(b => b.label + ' ' + symbol + formatMoney(b.cost)).join(', ');
     return '<div class="leak-chart" role="img" aria-label="' + escapeHTML('Hidden exchange costs over time: ' + summary) + '">' +
         bars.map((bar, i) =>
-            '<button class="leak-bar' + (leakSelectedBar === i ? ' selected' : '') + '" title="' + bar.label + '" onclick="selectLeakBar(' + i + ')">' +
+            '<button class="leak-bar' + (leakSelectedBar === i ? ' selected' : '') + '" title="' + escapeHTML(bar.label) + '" aria-label="' + escapeHTML(bar.label) + '" aria-pressed="' + (leakSelectedBar === i) + '" data-index="' + i + '" onclick="selectLeakBar(Number(this.dataset.index))">' +
                 '<span style="height: ' + (bar.cost ? Math.max(4, bar.cost / highest * 100) : 0) + '%;"></span>' +
             '</button>'
         ).join('') +
@@ -162,7 +162,7 @@ function leakChartHTML(bars) {
 
 function leakTransactionHTML(item, symbol) {
     const t = item.transaction;
-    return '<div class="leak-tx" data-id="' + escapeHTML(t.id) + '" data-account="' + item.account.id + '" onclick="openLeakTransaction(this.dataset.id, this.dataset.account)">' +
+    return '<div class="leak-tx" role="button" tabindex="0" data-id="' + escapeHTML(t.id) + '" data-account="' + escapeHTML(item.account.id) + '" onclick="openLeakTransaction(this.dataset.id, this.dataset.account)">' +
         bankIconHTML(item.account, 32) +
         '<span class="tx-name">' + escapeHTML(t.description) +
             '<small>' + formatRateDate(t.date) + ' · ' + escapeHTML(item.account.name) + '</small>' +
@@ -182,12 +182,12 @@ function openLeakPage() {
     const items = report.items.filter(i => !leakListAccount || i.account.id === leakListAccount);
 
     const periods = LEAK_PERIODS.map(p =>
-        '<button class="dropdown-item' + (p[1] === leakDays ? ' active' : '') + '" onclick="setLeakDays(' + p[1] + ')">' + capitalise(leakPeriodLabel(p[1])) + '</button>'
+        '<button class="dropdown-item' + (p[1] === leakDays ? ' active' : '') + '" data-days="' + p[1] + '" onclick="setLeakDays(Number(this.dataset.days))">' + capitalise(leakPeriodLabel(p[1])) + '</button>'
     ).join('');
     const yearly = !report.total ? 'None found in this period.' : leakDays === 365 ? ''
         : 'That\'s about ' + symbol + Math.round(report.total * 365 / leakDays).toLocaleString('en-US') + ' a year at this rate.';
     const banks = report.accounts.map(entry =>
-        '<div class="account-row insight-row' + (entry.account.id === leakListAccount ? ' selected' : '') + '" onclick="toggleLeakAccount(\'' + entry.account.id + '\')">' +
+        '<div class="account-row insight-row' + (entry.account.id === leakListAccount ? ' selected' : '') + '" role="button" tabindex="0" aria-pressed="' + (entry.account.id === leakListAccount) + '" data-id="' + escapeHTML(entry.account.id) + '" onclick="toggleLeakAccount(this.dataset.id)">' +
             bankIconHTML(entry.account, 36) +
             '<span class="tx-name">' + escapeHTML(entry.account.name) + '<small>' + entry.avgMarkup.toFixed(1) + '% worse than the real rate</small></span>' +
             '<span class="tx-amount">≈ ' + money(entry.total) + '</span>' +

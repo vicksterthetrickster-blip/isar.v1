@@ -23,9 +23,11 @@ function showAuthView(id) {
     if (first) first.focus();
 }
 
+// The sign-in screen fades out, then the app reloads as the signed-in person.
 function enterSignedInApp() {
-    document.getElementById('auth-screen').classList.add('leaving');
-    setTimeout(() => location.reload(), 250);
+    const screen = document.getElementById('auth-screen');
+    screen.classList.add('leaving');
+    whenAnimationEnds(screen, () => location.reload());
 }
 
 // Runs a sign-in action with the button showing a spinner, and shows the error message if it fails.

@@ -17,6 +17,7 @@ function bankMatchRank(bank, query) {
 }
 
 // Wraps the typed letters in the bank name in green so it's clear why each result matched.
+// `name` is the plain name: each piece is escaped here, so the match positions stay right.
 function highlightBankName(name, query) {
     const lower = name.toLowerCase();
     let idx = lower.startsWith(query) ? 0 : -1;
@@ -28,10 +29,10 @@ function highlightBankName(name, query) {
             if (lower.startsWith(query, start)) { idx = start; break; }
         }
     }
-    if (idx === -1) return name;
-    return name.slice(0, idx) +
-        '<span style="color: #00FF85;">' + name.slice(idx, idx + query.length) + '</span>' +
-        name.slice(idx + query.length);
+    if (idx === -1) return escapeHTML(name);
+    return escapeHTML(name.slice(0, idx)) +
+        '<span style="color: #00FF85;">' + escapeHTML(name.slice(idx, idx + query.length)) + '</span>' +
+        escapeHTML(name.slice(idx + query.length));
 }
 
 function filterBanks() {
@@ -48,26 +49,26 @@ function filterBanks() {
     const filtered = searchBanks(query);
 
     if (!connectable.length && !filtered.length) {
-        resultsBox.innerHTML = '<div style="padding: 12px 14px; font-size: 13px; color: #71717A;">Nothing matches your search</div>';
+        resultsBox.innerHTML = '<div style="padding: 12px 14px; font-size: 13px; color: #8A8A93;">Nothing matches your search</div>';
         resultsBox.style.display = 'block';
         return;
     }
 
     resultsBox.innerHTML = connectable.map(x => `
-        <div class="bank-result" onclick="startSearchedBankConnect(${x.index})">
+        <div class="bank-result" role="button" tabindex="0" data-index="${x.index}" onclick="startSearchedBankConnect(Number(this.dataset.index))">
             <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
                 ${connectableBankIcon(x.bank, 28)}
-                <span style="font-size: 14px; font-weight: 600; color: #fff;">${highlightBankName(escapeHTML(x.bank.name), query)}<span style="display: block; font-size: 11px; font-weight: 500; color: #71717A;">Updates by itself · read-only</span></span>
+                <span style="font-size: 14px; font-weight: 600; color: #fff;">${highlightBankName(x.bank.name, query)}<span style="display: block; font-size: 11px; font-weight: 500; color: #8A8A93;">Updates by itself · read-only</span></span>
             </div>
             <span style="font-size: 12px; color: #00FF85; font-weight: 600;">Connect</span>
         </div>
     `).join('') + filtered.map(b => `
-        <div class="bank-result" onclick="promptConnect(${topBanks.indexOf(b)})">
+        <div class="bank-result" role="button" tabindex="0" data-index="${topBanks.indexOf(b)}" onclick="promptConnect(Number(this.dataset.index))">
             <div style="display: flex; align-items: center; gap: 10px;">
                 ${bankIconHTML(b, 28)}
-                <span style="font-size: 14px; font-weight: 600; color: #fff;">${highlightBankName(b.name, query)}<span style="display: block; font-size: 11px; font-weight: 500; color: #71717A;">Enter the balance yourself</span></span>
+                <span style="font-size: 14px; font-weight: 600; color: #fff;">${highlightBankName(b.name, query)}<span style="display: block; font-size: 11px; font-weight: 500; color: #8A8A93;">Enter the balance yourself</span></span>
             </div>
-            <span style="font-size: 12px; color: ${isBankLinked(b.name) ? '#71717A' : '#00FF85'}; font-weight: 600;">${isBankLinked(b.name) ? 'Added ✓' : 'Add'}</span>
+            <span style="font-size: 12px; color: ${isBankLinked(b.name) ? '#8A8A93' : '#00FF85'}; font-weight: 600;">${isBankLinked(b.name) ? 'Added ✓' : 'Add'}</span>
         </div>
     `).join('');
     resultsBox.scrollTop = 0;
@@ -83,7 +84,7 @@ function searchBanks(query) {
         .map(x => x.bank);
 }
 
-// --- Connect tab: linking banks (simulated) and remembering them ---
+// --- Connect tab: suggested banks, banks added by hand, and remembering them ---
 // Suggested banks depend on the home (display) currency: banks people with that currency
 // most likely use. Names must match topBanks in data.js.
 const BANKS_BY_CURRENCY = {
@@ -127,10 +128,6 @@ function isBankLinked(name) {
     return ACCOUNTS.some(a => a.userLinked && a.bankName === name);
 }
 
-function escapeHTML(str) {
-    return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 function renderConnectTab() {
     renderManualLists();
     const linked = ACCOUNTS.filter(a => a.userLinked);
@@ -140,9 +137,9 @@ function renderConnectTab() {
             '<div style="display: flex; align-items: center; gap: 10px; min-width: 0;">' +
                 bankIconHTML(a, 32) +
                 '<div style="min-width: 0;"><div style="font-size: 14px; font-weight: 600;">' + escapeHTML(a.name) + '</div>' +
-                '<div style="font-size: 12px; color: #71717A;">' + formatAccountBalance(a) + '</div></div>' +
+                '<div style="font-size: 12px; color: #8A8A93;">' + formatAccountBalance(a) + '</div></div>' +
             '</div>' +
-            '<button class="interactive-btn" onclick="removeLinkedAccount(\'' + a.id + '\')" style="background: #1E1E24; color: #FF4D6D; border: 1px solid #27272A; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;">Remove</button>' +
+            '<button class="interactive-btn" data-id="' + escapeHTML(a.id) + '" aria-label="Remove ' + escapeHTML(a.name) + '" onclick="removeLinkedAccount(this.dataset.id)" style="background: #1E1E24; color: #FF4D6D; border: 1px solid #27272A; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;">Remove</button>' +
         '</div>'
     ).join('');
 
@@ -152,38 +149,33 @@ function renderConnectTab() {
         '<div class="account-row" style="margin-bottom: 0;">' +
             '<div style="display: flex; align-items: center; gap: 10px;">' + bankIconHTML(b, 32) +
             '<span style="font-size: 14px; font-weight: 600;">' + escapeHTML(b.name) + '</span></div>' +
-            '<button class="interactive-btn" onclick="promptConnect(' + topBanks.indexOf(b) + ')" style="background: #1E1E24; color: #fff; border: 1px solid #27272A; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;">+ Link</button>' +
+            '<button class="interactive-btn" data-index="' + topBanks.indexOf(b) + '" aria-label="Link ' + escapeHTML(b.name) + '" onclick="linkSuggestedBank(Number(this.dataset.index))" style="background: #1E1E24; color: #fff; border: 1px solid #27272A; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;">+ Link</button>' +
         '</div>'
     ).join('');
 }
 
-// Everything that shows accounts, redrawn after one is added or removed.
-function refreshAfterAccountChange() {
-    recordDailySnapshot();
-    refreshSetup();
-    renderAccounts();
-    renderConnectTab();
-    renderPortfolioValue();
-    renderGraph();
-    renderCurrencyMenu();
-    refreshActiveTab();
-    document.getElementById('profile-linked-count').innerText = ACCOUNTS.length + ' accounts';
+// The real bank (from the provider's list for your country, bankconnect.js) that a suggested
+// bank from topBanks matches by name: the same name, or a name that starts with it. Null if
+// it can't be connected: the demo, signed out, offline, or not on the list.
+async function connectableBankFor(bank) {
+    if (!getSession() || getSession().demo) return null;
+    try {
+        const banks = await fetchBankList(bankConnectCountry);
+        const name = bank.name.toLowerCase();
+        return banks.find(b => b.name.toLowerCase() === name) || banks.find(b => b.name.toLowerCase().startsWith(name)) || null;
+    } catch (e) {
+        return null;
+    }
 }
 
-function saveLinkedAccounts() {
-    SAVED.linkedAccounts = ACCOUNTS.filter(a => a.userLinked).map(a => ({
-        id: a.id, bankName: a.bankName, name: a.name, type: a.type,
-        letter: a.letter, color: a.color, balance: a.balance, currency: a.currency,
-        addedDate: a.addedDate, history: a.history, historySource: a.historySource,
-        group: a.group, kind: a.kind, linkedTo: a.linkedTo,
-        holdings: a.holdings, holdingsSource: a.holdingsSource,     // investments only (holdings.js)
-        provider: a.provider, bankAccountId: a.bankAccountId, logoUrl: a.logoUrl,   // connected banks only (bankconnect.js)
-        connectionId: a.connectionId, bankCountry: a.bankCountry,                   // which bank login; groups a bank's accounts (accounts.js)
-        parentName: a.parentName, currencyFixed: a.currencyFixed,                   // card it belongs to; a currency you set yourself
-        transactions: a.transactions, txFetchedAt: a.txFetchedAt, txError: a.txError,
-        txCoveredFrom: a.txCoveredFrom, balanceType: a.balanceType                  // for past balances from transactions (bankconnect.js)
-    }));
-    saveData();
+// "+ Link" on a suggested bank (Add tab and setup): the real read-only connection when the bank
+// can be connected, otherwise the "add by hand" form for its balance.
+async function linkSuggestedBank(bankIndex) {
+    const bank = topBanks[bankIndex];
+    if (!bank) return;
+    const real = await connectableBankFor(bank);
+    if (real) connectToBank(real);
+    else promptConnect(bankIndex);
 }
 
 // Where a new account's past comes from. With sample data on, it gets made-up history
@@ -266,7 +258,7 @@ function upgradeLinkedAccounts() {
 function addLinkedAccount(bankName, balance, currency) {
     const bank = findBank(bankName);
     const addedDate = localISODate(new Date());
-    ACCOUNTS.push({
+    ACCOUNTS.push(makeAccount(Object.assign({
         id: 'linked-' + Date.now().toString(36),
         bankName: bank.name,
         name: bank.name,
@@ -275,10 +267,8 @@ function addLinkedAccount(bankName, balance, currency) {
         color: bank.color,
         balance: balance,
         currency: currency,
-        addedDate: addedDate,
-        userLinked: true
-    });
-    Object.assign(ACCOUNTS[ACCOUNTS.length - 1], startingHistory(balance, addedDate));
+        addedDate: addedDate
+    }, startingHistory(balance, addedDate))));
     saveLinkedAccounts();
     refreshAfterAccountChange();
 }
@@ -325,7 +315,12 @@ function resetSavedData() {
     });
 }
 
+// --- Add by hand: a bank's balance typed in yourself ---
+// For banks Isar can't connect (yet): you type the balance and currency, and update it whenever
+// you like. Nothing is fetched from the bank, and the wording says so.
 let selectedBankName = '';
+const MODAL_BUTTON_STYLE = 'flex: 1; border: none; border-radius: 12px; padding: 12px; font-size: 14px; cursor: pointer; ';
+
 // `bankIndex` is the bank's position in topBanks (avoids putting names inside onclick strings).
 function promptConnect(bankIndex) {
     const bank = topBanks[bankIndex];
@@ -333,63 +328,34 @@ function promptConnect(bankIndex) {
     selectedBankName = bank.name;
     document.getElementById('bank-results').style.display = 'none';
     document.getElementById('bank-search').value = '';
-
-    closeModalAndReset();   // make sure the modal is in its starting layout
-    const icon = document.getElementById('modal-icon');
-    icon.innerHTML = bankIconHTML(bank, 48);
-    icon.style.background = 'transparent';
+    const name = escapeHTML(bank.name);
+    const icon = '<div style="margin: 0 auto;">' + bankIconHTML(bank, 48) + '</div>';
 
     if (isBankLinked(bank.name)) {
-        document.getElementById('modal-title').innerText = bank.name + ' is already linked';
-        document.getElementById('modal-desc').innerText = 'You can remove it from "Your accounts" on the Add tab.';
-        document.getElementById('modal-actions').innerHTML =
-            '<button onclick="closeModal()" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;">OK</button>';
-    } else {
-        // Honest wording: live bank connections don't exist yet, so promising "secure
-        // tokenization" would describe protection the app doesn't have.
-        document.getElementById('modal-title').innerText = 'Add ' + bank.name;
-        document.getElementById('modal-desc').innerText = 'Live bank connections aren\'t ready yet, so you enter the balance yourself. Isar only ever reads balances — it can never move your money.';
+        openModal(icon +
+            '<div>' +
+                '<h3 id="modal-heading" style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">' + name + ' is already added</h3>' +
+                '<p style="font-size: 13px; color: #A1A1AA; line-height: 1.4;">You can remove it from "Your accounts" on the Add tab.</p>' +
+            '</div>' +
+            '<button onclick="closeModalAndReset()" style="' + MODAL_BUTTON_STYLE + 'background: #27272A; color: #fff; font-weight: 600;">OK</button>');
+        return;
     }
-    document.getElementById('secure-modal').style.display = 'flex';
-}
-
-function closeModal() {
-    document.getElementById('secure-modal').style.display = 'none';
-}
-
-function startSecureConnect() {
-    const modalBox = document.getElementById('modal-content-box');
-    const name = escapeHTML(selectedBankName);
-    modalBox.innerHTML = `
-        <div style="width: 36px; height: 36px; border: 3px solid #27272A; border-top-color: #00FF85; border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto;"></div>
-        <div>
-            <h3 style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 6px;">Setting up ${name}</h3>
-            <p style="font-size: 12px; color: #A1A1AA; line-height: 1.4;">One moment...</p>
-        </div>
-    `;
-
-    // No real connection happens here. Until an open-banking provider is connected, the user
-    // enters the balance and currency themselves, and the wording says so rather than
-    // pretending the bank authorized anything.
-    setTimeout(() => {
-        const currencyOptions = currencyOptionsHTML(activeCurrency);
-        modalBox.innerHTML = `
-            <div style="width: 48px; height: 48px; border-radius: 50%; background: rgba(0,255,133,0.15); color: #00FF85; font-size: 22px; display: flex; align-items: center; justify-content: center; margin: 0 auto;">✓</div>
-            <div>
-                <h3 style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">Added to Isar</h3>
-                <p style="font-size: 13px; color: #A1A1AA;">Enter the current balance of your ${name} account. You can update it any time.</p>
-            </div>
-            <!-- Balance and currency on separate full-width rows: side by side, the long currency
-                 names made the picker so wide that the balance box got squashed. -->
-            <div style="display: flex; flex-direction: column; gap: 8px;">
-                <input id="link-balance" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" style="width: 100%; background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 14px; color: #fff; font-size: 18px; font-weight: 700; outline: none;">
-                <select id="link-currency" style="width: 100%; background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px;">${currencyOptions}</select>
-            </div>
-            <p id="link-error" style="display: none; font-size: 12px; color: #FF4D6D; margin-top: -6px;">Enter a balance of 0 or more.</p>
-            <button onclick="finishLinking()" style="background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; cursor: pointer; width: 100%;">Add to portfolio</button>
-        `;
-        document.getElementById('link-balance').focus();
-    }, 2200);
+    openModal(icon +
+        '<div>' +
+            '<h3 id="modal-heading" style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">Add ' + name + ' by hand</h3>' +
+            '<p style="font-size: 13px; color: #A1A1AA; line-height: 1.4;">Enter its current balance. Isar doesn\'t connect to ' + name + ', so you update the balance yourself whenever you like.</p>' +
+        '</div>' +
+        // Balance and currency on separate full-width rows: side by side, the long currency
+        // names made the picker so wide that the balance box got squashed.
+        '<div style="display: flex; flex-direction: column; gap: 8px;">' +
+            '<input id="link-balance" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Current balance" style="width: 100%; background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 14px; color: #fff; font-size: 18px; font-weight: 700; outline: none;">' +
+            '<select id="link-currency" aria-label="Currency" style="width: 100%; background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px;">' + currencyOptionsHTML(activeCurrency) + '</select>' +
+        '</div>' +
+        '<p id="link-error" role="alert" style="display: none; font-size: 12px; color: #FF4D6D; margin-top: -6px;">Enter a balance of 0 or more.</p>' +
+        '<div style="display: flex; gap: 10px;">' +
+            '<button onclick="closeModalAndReset()" style="' + MODAL_BUTTON_STYLE + 'background: #27272A; color: #fff; font-weight: 600;">Cancel</button>' +
+            '<button onclick="finishLinking()" style="' + MODAL_BUTTON_STYLE + 'background: #00FF85; color: #000; font-weight: 700;">Add</button>' +
+        '</div>');
 }
 
 function finishLinking() {
@@ -401,29 +367,6 @@ function finishLinking() {
     }
     const currency = document.getElementById('link-currency').value;
     addLinkedAccount(selectedBankName, Math.round(balance * 100) / 100, currency);
-
-    document.getElementById('modal-content-box').innerHTML = `
-        <div style="width: 48px; height: 48px; border-radius: 50%; background: rgba(0,255,133,0.15); color: #00FF85; font-size: 22px; display: flex; align-items: center; justify-content: center; margin: 0 auto;">✓</div>
-        <div>
-            <h3 style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">Successfully Linked</h3>
-            <p style="font-size: 13px; color: #A1A1AA;">${escapeHTML(selectedBankName)} has been added to your global portfolio.</p>
-        </div>
-        <button onclick="closeModalAndReset()" style="background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; cursor: pointer; width: 100%;">Done</button>
-    `;
-}
-
-function closeModalAndReset() {
-    document.getElementById('secure-modal').style.display = 'none';
-    // Reset modal layout for next time
-    document.getElementById('modal-content-box').innerHTML = `
-        <div id="modal-icon" style="width: 48px; height: 48px; border-radius: 12px; background: #00FF85; color: #000; font-size: 20px; font-weight: 800; display: flex; align-items: center; justify-content: center; margin: 0 auto;">C</div>
-        <div>
-            <h3 id="modal-title" style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">Securely connect?</h3>
-            <p id="modal-desc" style="font-size: 13px; color: #A1A1AA; line-height: 1.4;">Isar only ever reads balances.</p>
-        </div>
-        <div id="modal-actions" style="display: flex; gap: 10px;">
-            <button onclick="closeModal()" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;">Cancel</button>
-            <button onclick="startSecureConnect()" style="flex: 1; background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; cursor: pointer;">Okay</button>
-        </div>
-    `;
+    closeModalAndReset();
+    showToast(selectedBankName + ' added');
 }

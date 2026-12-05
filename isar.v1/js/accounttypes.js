@@ -93,22 +93,19 @@ function addManualAccount(kindId, name, amount, currency, linkedTo) {
     const kind = MANUAL_KINDS[kindId];
     const balance = kind.group === 'debts' ? -amount : amount;
     const addedDate = localISODate(new Date());
-    ACCOUNTS.push({
+    ACCOUNTS.push(makeAccount({
         id: 'manual-' + Date.now().toString(36),
         name: name,
         type: kind.label,
         group: kind.group,
         kind: kindId,
-        letter: Array.from(name)[0].toUpperCase(),
         color: kind.color,
         balance: balance,
         currency: currency,
         linkedTo: linkedTo || undefined,
         addedDate: addedDate,
-        history: [{ date: addedDate, time: currentTimeHHMM(), balance: balance }],
-        historySource: 'manual',
-        userLinked: true
-    });
+        historySource: 'manual'
+    }));
     saveLinkedAccounts();
     refreshAfterAccountChange();
 }

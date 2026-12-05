@@ -37,8 +37,13 @@ function renderUser() {
 }
 
 function renderSettings() {
+    // The whole row is the switch for screen readers (role="switch" in index.html), so its
+    // aria-checked follows the setting along with the visible toggle.
     document.querySelectorAll('[data-setting]').forEach(el => {
-        el.classList.toggle('on', !!USER_SETTINGS[el.dataset.setting]);
+        const on = !!USER_SETTINGS[el.dataset.setting];
+        el.classList.toggle('on', on);
+        const row = el.closest('[role="switch"]');
+        if (row) row.setAttribute('aria-checked', String(on));
     });
 }
 
@@ -145,12 +150,15 @@ function goToLinkedAccounts() {
     switchTab('connect', document.getElementById('btn-connect'));
 }
 
+// Focus moves into the question (on Cancel, the safe answer) and back to the button afterwards.
 function openSignOutDialog() {
     document.getElementById('signout-dialog').style.display = 'flex';
+    document.getElementById('signout-cancel').focus();
 }
 
 function closeSignOutDialog() {
     document.getElementById('signout-dialog').style.display = 'none';
+    document.getElementById('signout-btn').focus({ preventScroll: true });
 }
 
 // Signs out for real (auth.js) and reloads, which lands on the sign-in screen.

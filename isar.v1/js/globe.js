@@ -32,6 +32,7 @@ let globeTarget = null;                 // { spin, tilt } the globe is easing to
 let globeSelected = null;               // currency code of the selected marker
 let globeDrag = null;                   // { x, y, startX, startY, moved } while a finger is down
 let globeFrame = null, globeLastTime = 0;
+let globeHoldings = null;               // getHoldings(), worked out when the tab is drawn, not every frame
 let exposureCurrency = null, exposureMove = -10;
 
 function toSpherePoint(lat, lon) {
@@ -85,6 +86,14 @@ function getHoldings() {
     return list;
 }
 
+// The holdings the globe draws. renderGlobeTab refreshes them whenever accounts, rates or the
+// display currency change (refreshActiveTab), and startGlobe does too, so the animation itself
+// never re-adds every account 60 times a second.
+function currentGlobeHoldings() {
+    if (!globeHoldings) globeHoldings = getHoldings();
+    return globeHoldings;
+}
+
 function drawGlobe(time) {
     const canvas = document.getElementById('globe-canvas');
     const ratio = window.devicePixelRatio || 1, size = canvas.clientWidth;
@@ -125,7 +134,9 @@ function drawGlobe(time) {
     });
 
     // Lines from your home currency to everywhere else you hold money, with a dot moving along each
-    const holdings = getHoldings();
+    // (the dots and the markers' pulse stay still for people who ask for less motion)
+    const holdings = currentGlobeHoldings();
+    const still = prefersReducedMotion();
     const homeInfo = CURRENCY_HOMES[activeCurrency];
     const home = toSpherePoint(homeInfo[0], homeInfo[1]);
     ctx.lineWidth = 1.2;
@@ -144,7 +155,7 @@ function drawGlobe(time) {
         }
         ctx.stroke();
         const moving = rotateGlobePoint(arcPoint(home, to, (time / 2600 + i * 0.37) % 1, angle));
-        if (moving.z > 0) {
+        if (!still && moving.z > 0) {
             const pos = screen(moving);
             ctx.fillStyle = '#E8FFF4';
             ctx.beginPath();
@@ -163,7 +174,7 @@ function drawGlobe(time) {
         ctx.globalAlpha = Math.min(1, p.z / 0.15);      // fades at the edge instead of popping out of view
         ctx.fillStyle = 'rgba(0, 255, 133, 0.2)';
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, dot * 1.9 + Math.sin(time / 500) * 1.2, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, dot * 1.9 + (still ? 0 : Math.sin(time / 500) * 1.2), 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#00FF85';
         ctx.beginPath();
@@ -203,8 +214,13 @@ function shortestTurn(angle) {
 function globeLoop(time) {
     const elapsed = Math.min(50, time - globeLastTime);
     globeLastTime = time;
-    const stayStill = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (globeTarget) {
+    const stayStill = prefersReducedMotion();
+    if (globeTarget && stayStill) {
+        // No easing for people who ask for less motion: go straight there
+        globeSpin = wrapDegrees(globeTarget.spin);
+        globeTilt = globeTarget.tilt;
+        globeTarget = null;
+    } else if (globeTarget) {
         // The short way round, at the same speed on 60Hz and 120Hz screens
         const spinGap = shortestTurn(globeTarget.spin - globeSpin), tiltGap = globeTarget.tilt - globeTilt;
         const ease = 1 - Math.exp(-elapsed / GLOBE_TURN_TIME);
@@ -220,6 +236,7 @@ function globeLoop(time) {
 
 function startGlobe() {
     if (globeFrame !== null) return;
+    globeHoldings = null;               // worked out again on the first frame
     globeLastTime = performance.now();
     globeFrame = requestAnimationFrame(globeLoop);
 }
@@ -239,7 +256,10 @@ function selectGlobeCurrency(code) {
         globeTarget = { spin: globeSpin, tilt: GLOBE_DEFAULT_TILT };
     }
     // Only the highlight changes: rebuilding the list would destroy the row being pressed
-    document.querySelectorAll('.globe-row').forEach(row => row.classList.toggle('selected', row.dataset.code === globeSelected));
+    document.querySelectorAll('.globe-row').forEach(row => {
+        row.classList.toggle('selected', row.dataset.code === globeSelected);
+        row.setAttribute('aria-pressed', String(row.dataset.code === globeSelected));
+    });
 }
 
 // Dragging turns the globe in any direction. Because a finger on the globe can't also scroll,
@@ -269,7 +289,7 @@ function initGlobe() {
         const box = canvas.getBoundingClientRect(), size = box.width;
         const tapX = e.clientX - box.left, tapY = e.clientY - box.top;
         let nearest = null, nearestGap = GLOBE_TAP_RADIUS;
-        getHoldings().forEach(holding => {
+        currentGlobeHoldings().forEach(holding => {
             const place = CURRENCY_HOMES[holding.code];
             const p = rotateGlobePoint(toSpherePoint(place[0], place[1]));
             if (p.z <= 0) return;
@@ -283,7 +303,7 @@ function initGlobe() {
 
 // --- Under the globe: the list of places, and the currency move calculator ---
 function renderGlobeTab() {
-    const holdings = getHoldings();
+    const holdings = globeHoldings = getHoldings();
     const meta = CURRENCY_META[activeCurrency];
     const debts = convertFromBase(getDebtsTotalAUD(), activeCurrency);
     document.getElementById('globe-summary').innerText = holdings.length
@@ -294,7 +314,7 @@ function renderGlobeTab() {
           (debts ? ' Debts of ' + formatAmount(Math.abs(debts), activeCurrency, true) + ' aren\'t included here.' : '');
     document.getElementById('globe-list').innerHTML = holdings.map(holding => {
         const names = holding.accounts.map(a => escapeHTML(a.name)).join(', ');
-        return '<button class="globe-row' + (globeSelected === holding.code ? ' selected' : '') + '" data-code="' + holding.code + '" onclick="selectGlobeCurrency(\'' + holding.code + '\')">' +
+        return '<button class="globe-row' + (globeSelected === holding.code ? ' selected' : '') + '" data-code="' + escapeHTML(holding.code) + '" aria-pressed="' + (globeSelected === holding.code) + '" onclick="selectGlobeCurrency(this.dataset.code)">' +
             '<span class="globe-flag">' + CURRENCY_META[holding.code].flag + '</span>' +
             '<span class="globe-place">' + CURRENCY_HOMES[holding.code][2] + '<small>' + names + '</small>' +
                 '<span class="globe-bar"><span style="width: ' + (holding.share * 100).toFixed(1) + '%;"></span></span>' +
@@ -339,10 +359,10 @@ function renderExposure(holdings) {
 
 function setExposureCurrency(code) {
     exposureCurrency = code;
-    renderExposure(getHoldings());
+    renderExposure(currentGlobeHoldings());
 }
 
 function setExposureMove(value) {
     exposureMove = Number(value);
-    renderExposure(getHoldings());
+    renderExposure(currentGlobeHoldings());
 }

@@ -71,10 +71,43 @@ async function getAccessToken() {
     }
 }
 
+// A bank can be slow, but one slow answer mustn't hold up every other sync forever.
+const SERVER_TIMEOUT_MS = 25000;
+
+function serverTimeoutSignal() {
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) return AbortSignal.timeout(SERVER_TIMEOUT_MS);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), SERVER_TIMEOUT_MS);
+    return controller.signal;
+}
+
+// fetch() with the time limit. A network failure stays a TypeError (callers treat that as
+// "offline, try later"); running out of time becomes a plain message.
+async function fetchWithTimeout(path, options) {
+    try {
+        return await fetch(path, Object.assign({ signal: serverTimeoutSignal() }, options));
+    } catch (e) {
+        if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new Error('Isar\'s server took too long to answer. Try again in a minute.', { cause: e });
+        throw e;
+    }
+}
+
+// The server's answer, or an error in plain words. Checks the status BEFORE reading the body,
+// and copes with a reply that isn't JSON (e.g. a hosting error page).
+async function readServerReply(reply) {
+    const data = await reply.json().catch(() => null);
+    if (reply.ok && data && data.ok) return data;
+    if (data && typeof data.error === 'string' && data.error) throw new Error(data.error);
+    if (reply.status === 401) throw new Error('Sign in to Isar first.');
+    if (reply.status === 503) throw new Error('Isar can\'t check your sign-in right now. Try again in a minute.');
+    if (reply.ok) throw new Error('Isar\'s server sent an answer it couldn\'t read. Try again later.');
+    throw new Error('Isar\'s server had a problem (' + reply.status + '). Try again later.');
+}
+
 async function callServer(path, options = {}) {
     const token = await getAccessToken();
     if (!token) throw new Error('Sign in to Isar first.');
-    const reply = await fetch(path, {
+    const reply = await fetchWithTimeout(path, {
         method: options.method || 'GET',
         headers: {
             authorization: 'Bearer ' + token,
@@ -83,9 +116,7 @@ async function callServer(path, options = {}) {
         ...(options.body ? { body: JSON.stringify(options.body) } : {}),
         cache: 'no-store'
     });
-    const data = await reply.json().catch(() => null);
-    if (!reply.ok || !data || !data.ok) throw new Error((data && data.error) || ('Server error ' + reply.status));
-    return data;
+    return readServerReply(reply);
 }
 
 
@@ -112,15 +143,13 @@ let bankChoices = [];
 function fetchBankList(country) {
     if (!bankListCache[country]) {
         bankListCache[country] = getAccessToken()
-            .then(token => fetch('/api/banks?country=' + country, {
+            .then(token => fetchWithTimeout('/api/banks?country=' + country, {
                 cache: 'no-store',
                 headers: token ? { authorization: 'Bearer ' + token } : {}
             }))
-            .then(reply => reply.json())
-            .then(data => {
-                if (!data.ok) throw new Error(data.error || 'Could not load banks');
-                return data.banks;
-            })
+            .then(readServerReply)
+            .then(data => data.banks || [])
+            .catch(error => { throw error instanceof TypeError ? new Error('Couldn\'t load banks. Check your internet connection.') : error; })
             .catch(error => { delete bankListCache[country]; throw error; });
     }
     return bankListCache[country];
@@ -304,22 +333,62 @@ function isoDaysAgo(days) {
     return localISODate(day);
 }
 
+// Where a later read starts. It goes back BANK_TX_OVERLAP_DAYS before the last COMPLETE read
+// (so nothing is missed after weeks away from the app), and at least that far before today
+// (so pending payments that have since gone through are replaced). It used to always start
+// 10 days ago, so after more than 10 days away the days in between were never fetched.
+function bankTxStartDate(account) {
+    const lastComplete = account.txCompleteAt || (account.txTruncated ? null : account.txFetchedAt);
+    const recent = isoDaysAgo(BANK_TX_OVERLAP_DAYS);
+    if (!lastComplete) return isoDaysAgo(BANK_TX_SURE_DAYS);    // never had a whole list: ask for what every bank gives
+    const fromLast = shiftISODate(localISODate(new Date(lastComplete)), -BANK_TX_OVERLAP_DAYS);
+    return fromLast < recent ? fromLast : recent;
+}
+
+// Puts a newly read list (everything from `from` on) together with the transactions already
+// saved, matched by id: the bank's copy of a transaction replaces the saved one.
+//   - Saved transactions before `from` are kept, except PENDING ones the bank didn't send again:
+//     a pending payment that has since gone through comes back as a new booked transaction
+//     (often with a new id and date), so keeping the old pending one counted it twice.
+//   - Saved transactions from `from` on are dropped when the list is complete (the bank's list
+//     is the truth for those days), but kept when it was cut short (`truncated`), so a partial
+//     list never deletes anything.
+function mergeBankTransactions(saved, incoming, from, truncated) {
+    const incomingIds = new Set(incoming.map(t => t && t.id).filter(Boolean));
+    const kept = (saved || []).filter(t => {
+        if (!t) return false;
+        if (t.id && incomingIds.has(t.id)) return false;
+        if (truncated) return true;
+        return t.date < from && t.category !== 'Pending';
+    });
+    return kept.concat(incoming);
+}
+
 async function syncBankTransactions(account) {
     const first = !Array.isArray(account.transactions);
     if (!first && account.txFetchedAt && Date.now() - account.txFetchedAt < BANK_TX_REFRESH_MS) return false;
     const key = account.provider + ':' + account.bankAccountId;
     if (bankTxFailedAt[key] && Date.now() - bankTxFailedAt[key] < BANK_TX_RETRY_MS) return false;
 
-    const tries = first ? BANK_TX_FIRST_DAYS.map(isoDaysAgo) : [isoDaysAgo(BANK_TX_OVERLAP_DAYS)];
+    // Many banks refuse more than 90 days back outside the minutes after you approve them,
+    // so a long gap falls back to that.
+    const start = first ? null : bankTxStartDate(account);
+    const tries = first ? BANK_TX_FIRST_DAYS.map(isoDaysAgo)
+        : (start < isoDaysAgo(BANK_TX_SURE_DAYS) ? [start, isoDaysAgo(BANK_TX_SURE_DAYS)] : [start]);
+    const to = localISODate(new Date());      // YOUR today, not the server's (UTC is still yesterday in an Australian morning)
     let lastError = '';
     for (const [i, from] of tries.entries()) {
         try {
             const data = await callServer('/api/bank-transactions?provider=' + encodeURIComponent(account.provider) +
-                '&uid=' + encodeURIComponent(account.bankAccountId) + '&from=' + from);
-            if (!data.transactions.length && i < tries.length - 1) continue;   // some banks answer a too-long range with nothing
-            const kept = (account.transactions || []).filter(t => t.date < from);
-            account.transactions = kept.concat(data.transactions);
+                '&uid=' + encodeURIComponent(account.bankAccountId) + '&from=' + from + '&to=' + to);
+            const incoming = Array.isArray(data.transactions) ? data.transactions : [];
+            if (!incoming.length && i < tries.length - 1) continue;   // some banks answer a too-long range with nothing
+            const truncated = data.truncated === true;
+            account.transactions = mergeBankTransactions(account.transactions, incoming, from, truncated);
             account.txFetchedAt = Date.now();
+            // A cut-short list isn't a complete read, so the next read starts from the last complete one.
+            if (truncated) account.txTruncated = true;
+            else { account.txCompleteAt = account.txFetchedAt; delete account.txTruncated; }
             if (first) account.txCoveredFrom = isoDaysAgo(BANK_TX_SURE_DAYS);
             delete account.txError;
             delete bankTxFailedAt[key];
@@ -349,8 +418,19 @@ const BANK_TX_SURE_DAYS = BANK_TX_FIRST_DAYS[BANK_TX_FIRST_DAYS.length - 1];   /
 // booked balance), pending payments aren't in the balance yet, so they're left out of the walk.
 const BALANCE_TYPES_WITH_PENDING = ['CLAV', 'ITAV', 'XPCD', 'AVAILABLE'];
 
-function rebuildHistoryFromTransactions(account) {
+//
+// The day of the first balance needs care: that balance was read at some time DURING the day,
+// so it includes that day's payments made before the reading, but not ones booked later the
+// same day. So the total of that day's payments is worked out once, from the transactions
+// read right after the balance (`fresh`, the same sync), and kept in `anchorDay`. A payment
+// that books later that day no longer shifts every past balance. (It's worked out again if that
+// day's balance is read again, on the next sync that also reads the transactions.)
+// Accounts from before this have no `anchorDay`; theirs is kept the first time it's worked out.
+//
+// A list the server cut short (`txTruncated`) is never used: it would make every past balance wrong.
+function rebuildHistoryFromTransactions(account, fresh) {
     if (!Array.isArray(account.transactions) || !Array.isArray(account.history)) return false;
+    if (account.txTruncated) return false;
     const seen = account.history.filter(h => h && !h.fromTransactions && typeof h.balance === 'number');
     if (!seen.length) return false;
     const anchor = seen[0];
@@ -358,28 +438,41 @@ function rebuildHistoryFromTransactions(account) {
 
     const pendingInBalance = BALANCE_TYPES_WITH_PENDING.includes(String(account.balanceType || '').toUpperCase());
     const movedOn = {};                                  // date -> that day's total in and out
+    let oldest = null;
+    let anchorDayTotal = 0;                              // the first balance's own day, as the list has it now
     account.transactions.forEach(t => {
         if (!t || typeof t.amount !== 'number' || !isFinite(t.amount) || typeof t.date !== 'string' || t.date > anchor.date) return;
         if (t.category === 'Pending' && !pendingInBalance) return;
-        movedOn[t.date] = (movedOn[t.date] || 0) + t.amount;
+        if (!oldest || t.date < oldest) oldest = t.date;
+        if (t.date === anchor.date) anchorDayTotal += t.amount;
+        else movedOn[t.date] = (movedOn[t.date] || 0) + t.amount;
     });
     const days = Object.keys(movedOn).sort();
 
+    let recorded = false;
+    const kept = account.anchorDay;
+    if (kept && kept.date === anchor.date && kept.balance === anchor.balance && typeof kept.total === 'number') {
+        anchorDayTotal = kept.total;
+    } else if (fresh) {
+        account.anchorDay = { date: anchor.date, balance: anchor.balance, total: Math.round(anchorDayTotal * 100) / 100 };
+        recorded = true;
+    }
+
     // The bank's data surely reaches back to the day before its oldest transaction, or to the
     // stretch every bank gives, whichever is earlier. Before that, Isar doesn't know.
-    const dayBeforeOldest = days.length ? shiftISODate(days[0], -1) : null;
+    const dayBeforeOldest = oldest ? shiftISODate(oldest, -1) : null;
     const start = dayBeforeOldest && dayBeforeOldest < account.txCoveredFrom ? dayBeforeOldest : account.txCoveredFrom;
 
     const worked = [];
-    let balance = anchor.balance;
+    let balance = anchor.balance - anchorDayTotal;       // the closing balance of the day before the first one seen
     for (let i = days.length - 1; i >= 0; i--) {         // newest day first, stepping back in time
-        if (days[i] < anchor.date) worked.push({ date: days[i], balance: Math.round(balance * 100) / 100, fromTransactions: true });
+        worked.push({ date: days[i], balance: Math.round(balance * 100) / 100, fromTransactions: true });
         balance -= movedOn[days[i]];                      // undo that day: now it's the day before's closing balance
     }
     if (start < anchor.date) worked.push({ date: start, balance: Math.round(balance * 100) / 100, fromTransactions: true });
 
     const history = worked.reverse().concat(seen);
-    if (JSON.stringify(history) === JSON.stringify(account.history)) return false;
+    if (JSON.stringify(history) === JSON.stringify(account.history)) return recorded;
     account.history = history;
     return true;
 }
@@ -439,8 +532,12 @@ async function syncConnectedBanks() {
         // Brokers (SnapTrade) have holdings instead: an investment's value moves with prices,
         // so its past can't be worked out from payments.
         for (const account of ACCOUNTS.filter(a => a.bankAccountId && a.group !== 'investments')) {
+            const fetchedBefore = account.txFetchedAt;
             if (await syncBankTransactions(account)) changed = true;
-            if (rebuildHistoryFromTransactions(account)) changed = true;
+            if (rebuildHistoryFromTransactions(account, account.txFetchedAt !== fetchedBefore)) changed = true;
+            if (account.txTruncated) {
+                problems.push((account.bankName || 'A bank') + ' · ' + account.name + ': the bank sent too many transactions at once, so some are missing. Past balances aren\'t worked out until a full list arrives.');
+            }
         }
 
         if (changed) { saveLinkedAccounts(); refreshAfterAccountChange(); refreshAccountTransactions(); }
@@ -497,8 +594,7 @@ function applyIncomingAccount(incoming) {
     }
 
     const bankName = String(incoming.bank || 'Bank');
-    const today = localISODate(new Date());
-    ACCOUNTS.push({
+    ACCOUNTS.push(makeAccount({
         id: incoming.provider + '-' + incoming.uid,
         provider: incoming.provider,
         bankAccountId: incoming.uid,
@@ -509,16 +605,12 @@ function applyIncomingAccount(incoming) {
         name: incoming.name || bankName,
         type: 'Connected account',
         letter: (Array.from(bankName)[0] || 'B').toUpperCase(),
-        color: '#1E1E24',
         logoUrl: incoming.logo,
         balance: incoming.balance,
         currency: currency,
         balanceType: incoming.balanceType,
-        addedDate: today,
-        history: [{ date: today, time: currentTimeHHMM(), balance: incoming.balance }],
-        historySource: 'bank',
-        userLinked: true
-    });
+        historySource: 'bank'
+    }));
     return 'changed';
 }
 
@@ -544,8 +636,7 @@ function applyIncomingInvestment(incoming) {
     let changed = false;
     if (!account) {
         const bankName = String(incoming.bank || 'Broker');
-        const today = localISODate(new Date());
-        account = {
+        account = makeAccount({
             id: incoming.provider + '-' + incoming.uid,
             provider: incoming.provider,
             bankAccountId: incoming.uid,
@@ -556,15 +647,11 @@ function applyIncomingInvestment(incoming) {
             type: 'Connected broker',
             group: 'investments',
             letter: (Array.from(bankName)[0] || 'B').toUpperCase(),
-            color: '#1E1E24',
             logoUrl: incoming.logo,
             balance: total,
             currency: currency,
-            addedDate: today,
-            history: [{ date: today, time: currentTimeHHMM(), balance: total }],
-            historySource: 'bank',
-            userLinked: true
-        };
+            historySource: 'bank'
+        });
         ACCOUNTS.push(account);
         changed = true;
     }

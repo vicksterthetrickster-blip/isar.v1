@@ -36,7 +36,7 @@
             <!-- Net Worth Card -->
             <div class="card">
                 <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <span style="font-size: 12px; color: #71717A; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600;">Total Global Net Worth</span>
+                    <span style="font-size: 12px; color: #8A8A93; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600;">Total Global Net Worth</span>
                     
                     <button onclick="toggleCurrencyMenu()" id="curr-btn" class="interactive-btn" style="background: #18181B; border: 1px solid #27272A; border-radius: 20px; padding: 7px 13px; display: flex; align-items: center; gap: 6px; color: #fff; font-size: 14px; font-weight: 600;">
                         <span id="curr-label">AUD 🇦🇺</span>
@@ -50,12 +50,12 @@
 
                 <!-- Currency Dropdown Overlay -->
                 <div id="curr-menu" class="dropdown-menu">
-                    <div style="font-size: 12px; color: #71717A; padding: 4px 12px 8px; text-transform: uppercase; font-weight: 700;">View in Currency</div>
+                    <div style="font-size: 12px; color: #8A8A93; padding: 4px 12px 8px; text-transform: uppercase; font-weight: 700;">View in Currency</div>
                     <div id="curr-items"></div>
                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px 2px 8px; border-top: 1px solid #27272A; margin-top: 4px;">
                         <div id="rates-status" style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
-                            <span id="rates-status-text" style="font-size: 12px; color: #71717A; font-weight: 600;">Loading live rates…</span>
-                            <span id="rates-status-sub" style="font-size: 12px; color: #71717A;"></span>
+                            <span id="rates-status-text" style="font-size: 12px; color: #8A8A93; font-weight: 600;">Loading live rates…</span>
+                            <span id="rates-status-sub" style="font-size: 12px; color: #8A8A93;"></span>
                         </div>
                         <button id="rates-refresh-btn" class="rates-btn" onclick="event.stopPropagation(); fetchLiveRates(true);" title="Refresh rates">
                             <span class="rates-icon"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></span>
@@ -66,7 +66,7 @@
 
             <!-- TAB 1: ACCOUNTS -->
             <div id="panel-accounts" class="tab-panel active">
-                <div style="font-size: 14px; color: #71717A; line-height: 1.4;">Welcome back,<br><strong id="welcome-name" style="font-size: 20px; color: #fff; font-weight: 700;"></strong></div>
+                <div style="font-size: 14px; color: #8A8A93; line-height: 1.4;">Welcome back,<br><strong id="welcome-name" style="font-size: 20px; color: #fff; font-weight: 700;"></strong></div>
                 
                 <!-- Shown instead of the graph and account list when there are no accounts yet (renderAccounts) -->
                 <div id="home-empty" class="card home-empty" hidden>
@@ -77,10 +77,10 @@
                 </div>
 
                 <!-- Performance Graph Card with Timeline Selector -->
-                <div id="perf-card" class="card" style="padding: 16px; gap: 8px; cursor: pointer;" onclick="openPerformance()">
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #71717A;">
+                <div id="perf-card" class="card" style="padding: 16px; gap: 8px; cursor: pointer;" role="button" tabindex="0" aria-label="Performance details" onclick="openPerformance()">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #8A8A93;">
                         <span id="timeframe-title">Performance (6 Months)</span>
-                        <span style="color: #00FF85; font-weight: 600; display: flex; align-items: center; gap: 4px;"><span id="timeframe-pct">…</span> <span style="font-size: 14px; color: #71717A;">›</span></span>
+                        <span style="color: #00FF85; font-weight: 600; display: flex; align-items: center; gap: 4px;"><span id="timeframe-pct">…</span> <span style="font-size: 14px; color: #8A8A93;">›</span></span>
                     </div>
 
                     <svg id="graph-svg" viewBox="0 0 320 70" preserveAspectRatio="none" style="width: 100%; height: 60px; overflow: visible; color: #00FF85;">
@@ -94,8 +94,8 @@
                         <path id="graph-area" d="" fill="url(#grad)"/>
                         <g id="graph-markers" pointer-events="none"></g>
                     </svg>
-                    <div id="graph-empty" style="display: none; font-size: 12px; color: #71717A; text-align: center; padding: 18px 0;">Your graph builds up day by day. Check back tomorrow.</div>
-                    <div id="graph-labels" style="display: flex; justify-content: space-between; font-size: 10px; color: #71717A; padding-top: 2px;"></div>
+                    <div id="graph-empty" style="display: none; font-size: 12px; color: #8A8A93; text-align: center; padding: 18px 0;">Your graph builds up day by day. Check back tomorrow.</div>
+                    <div id="graph-labels" style="display: flex; justify-content: space-between; font-size: 10px; color: #8A8A93; padding-top: 2px;"></div>
                 </div>
 
                 <div id="accounts-section">
@@ -108,7 +108,7 @@
             <div id="panel-globe" class="tab-panel">
                 <div>
                     <div style="font-size: 16px; font-weight: 700; color: #fff;">Where your money lives</div>
-                    <div id="globe-summary" style="font-size: 13px; color: #71717A; margin-top: 2px;"></div>
+                    <div id="globe-summary" style="font-size: 13px; color: #8A8A93; margin-top: 2px;"></div>
                 </div>
                 <canvas id="globe-canvas" class="globe-canvas" role="img" aria-label="A globe showing your money by currency"></canvas>
                 <div id="globe-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
@@ -118,7 +118,7 @@
                     <div style="font-size: 14px; font-weight: 700;">What if a currency moves?</div>
                     <div id="exposure-controls" style="display: flex; flex-direction: column; gap: 10px;">
                         <div style="display: flex; align-items: center; gap: 10px;">
-                            <select id="exposure-currency" class="exposure-select" onchange="setExposureCurrency(this.value)"></select>
+                            <select id="exposure-currency" class="exposure-select" aria-label="Currency" onchange="setExposureCurrency(this.value)"></select>
                             <input id="exposure-move" class="exposure-slider" type="range" min="-30" max="30" step="5" value="-10" oninput="setExposureMove(this.value)" aria-label="Change in the currency's value">
                             <span id="exposure-move-label" class="exposure-label"></span>
                         </div>
@@ -132,7 +132,7 @@
             <!-- TAB 3: INSIGHTS (insights.js) -->
             <div id="panel-insights" class="tab-panel">
                 <!-- Small Leak Finder box: tap it for the full page (insights.js) -->
-                <div class="card leak-hero leak-box" onclick="openLeakPage()">
+                <div class="card leak-hero leak-box" role="button" tabindex="0" onclick="openLeakPage()">
                     <div style="flex: 1; min-width: 0;">
                         <div class="leak-title">The Leak Finder</div>
                         <div id="leak-empty" style="font-size: 14px; color: #A1A1AA; line-height: 1.45; margin-top: 6px;">Nothing to show yet. The Leak Finder needs real transactions, so it starts working once your banks are connected.</div>
@@ -164,12 +164,12 @@
                     <div style="font-size: 14px; font-weight: 700;">Connect a bank</div>
                     <div style="font-size: 13px; color: #A1A1AA; line-height: 1.45;">Approve <strong style="color:#D4D4D8;">read-only</strong> access on your bank's own website. Balances update by themselves. Isar never sees your password and can never move money.</div>
                     <button class="interactive-btn" onclick="openBankConnect()" style="background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700;">Connect a bank</button>
-                    <div style="font-size: 11px; color: #71717A;">European banks today, including Revolut and Wise. Australia is coming.</div>
+                    <div style="font-size: 11px; color: #8A8A93;">European banks today, including Revolut and Wise. Australia is coming.</div>
                 </div>
 
                 <!-- Search: banks, brokers and crypto exchanges all together -->
                 <div style="position: relative;">
-                    <input type="text" id="bank-search" oninput="filterBanks()" placeholder="Search banks, brokers and crypto..." style="background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px 14px; color: #fff; font-size: 14px; outline: none; width: 100%;">
+                    <input type="text" id="bank-search" aria-label="Search banks, brokers and crypto" oninput="filterBanks()" placeholder="Search banks, brokers and crypto..." style="background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px 14px; color: #fff; font-size: 14px; outline: none; width: 100%;">
                     <div id="bank-results" style="display: none; position: absolute; top: 48px; left: 0; right: 0; background: #18181B; border: 1px solid #27272A; border-radius: 12px; max-height: 220px; overflow-y: auto; z-index: 30; box-shadow: 0 15px 30px rgba(0,0,0,0.8);"></div>
                 </div>
 
@@ -191,7 +191,7 @@
                     <div id="add-by-hand-list" class="setup-list"></div>
                 </div>
 
-                <button class="interactive-btn" onclick="resetSavedData()" style="margin-top: 12px; background: transparent; border: none; color: #71717A; font-size: 12px; text-decoration: underline; cursor: pointer; align-self: center;">Clear saved data</button>
+                <button class="interactive-btn" onclick="resetSavedData()" style="margin-top: 12px; background: transparent; border: none; color: #8A8A93; font-size: 12px; text-decoration: underline; cursor: pointer; align-self: center;">Clear saved data</button>
             </div>
 
         </div>
@@ -225,7 +225,7 @@
 
                 <!-- Summary: total value and change for the selected window (or a scrubbed point) -->
                 <div class="card" style="gap: 4px;">
-                    <span id="perf-asof" style="font-size: 12px; color: #71717A;"></span>
+                    <span id="perf-asof" style="font-size: 12px; color: #8A8A93;"></span>
                     <span id="perf-total" style="font-size: 28px; font-weight: 800; letter-spacing: -1px;"></span>
                     <span id="perf-change" style="font-size: 13px; font-weight: 600;"></span>
                 </div>
@@ -245,17 +245,17 @@
                         <path id="perf-graph-area" d="" fill="url(#grad-perf)"/>
                         <path id="perf-graph-line" d="" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
                         <g id="perf-graph-markers" pointer-events="none"></g>
-                        <line id="perf-guide" x1="0" y1="0" x2="0" y2="150" stroke="#71717A" stroke-width="1" stroke-dasharray="3,3" opacity="0"/>
-                        <line id="perf-guide-y" x1="0" y1="0" x2="320" y2="0" stroke="#71717A" stroke-width="1" stroke-dasharray="3,3" opacity="0"/>
+                        <line id="perf-guide" x1="0" y1="0" x2="0" y2="150" stroke="#8A8A93" stroke-width="1" stroke-dasharray="3,3" opacity="0"/>
+                        <line id="perf-guide-y" x1="0" y1="0" x2="320" y2="0" stroke="#8A8A93" stroke-width="1" stroke-dasharray="3,3" opacity="0"/>
                         <circle id="perf-dot" cx="0" cy="0" r="4" fill="currentColor" stroke="#09090B" stroke-width="2" opacity="0"/>
                     </svg>
                     <div id="perf-tooltip" style="position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; transition: opacity 0.12s ease; background: #18181B; border: 1px solid #27272A; border-radius: 10px; padding: 6px 10px; font-size: 12px; white-space: nowrap; box-shadow: 0 8px 20px rgba(0,0,0,0.5); z-index: 5; transform: translate(-50%, -125%);">
-                        <div id="perf-tooltip-date" style="color: #71717A; font-size: 10px; font-weight: 600; margin-bottom: 2px;"></div>
+                        <div id="perf-tooltip-date" style="color: #8A8A93; font-size: 10px; font-weight: 600; margin-bottom: 2px;"></div>
                         <div id="perf-tooltip-value" style="color: #fff; font-weight: 800;"></div>
                     </div>
-                    <div id="perf-graph-empty" style="display: none; font-size: 12px; color: #71717A; text-align: center; padding: 30px 0;">Not enough history to draw a graph</div>
-                    <div id="perf-graph-labels" style="display: flex; justify-content: space-between; font-size: 10px; color: #71717A; padding-top: 2px;"></div>
-                    <div style="font-size: 10px; color: #71717A; text-align: center;">Touch and drag the graph to inspect a point</div>
+                    <div id="perf-graph-empty" style="display: none; font-size: 12px; color: #8A8A93; text-align: center; padding: 30px 0;">Not enough history to draw a graph</div>
+                    <div id="perf-graph-labels" style="display: flex; justify-content: space-between; font-size: 10px; color: #8A8A93; padding-top: 2px;"></div>
+                    <div style="font-size: 10px; color: #8A8A93; text-align: center;">Touch and drag the graph to inspect a point</div>
                 </div>
 
                 <!-- Analytics computed from the visible window -->
@@ -329,7 +329,7 @@
                 <div class="card" style="align-items: center; text-align: center; gap: 6px;">
                     <div id="acct-badge" style="width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 22px;"></div>
                     <div id="acct-name" style="font-size: 16px; font-weight: 700; margin-top: 4px;"></div>
-                    <div id="acct-type" style="font-size: 13px; color: #71717A;"></div>
+                    <div id="acct-type" style="font-size: 13px; color: #8A8A93;"></div>
 
                     <!-- View this account in a different currency. Uses live exchange rates but is
                          never saved: it resets to the account's own currency each time it's opened. -->
@@ -339,13 +339,13 @@
                             <span style="font-size: 10px; color: #00FF85;">▼</span>
                         </button>
                         <div id="acct-curr-menu" class="dropdown-menu">
-                            <div style="font-size: 12px; color: #71717A; padding: 4px 12px 8px; text-transform: uppercase; font-weight: 700;">View in Currency</div>
+                            <div style="font-size: 12px; color: #8A8A93; padding: 4px 12px 8px; text-transform: uppercase; font-weight: 700;">View in Currency</div>
                             <div id="acct-curr-items"></div>
                         </div>
                     </div>
 
                     <div id="acct-balance" style="font-size: 28px; font-weight: 800; letter-spacing: -1px; margin-top: 8px;"></div>
-                    <div id="acct-converted" style="font-size: 13px; color: #71717A;"></div>
+                    <div id="acct-converted" style="font-size: 13px; color: #8A8A93;"></div>
                 </div>
 
                 <!-- Update balance / Edit / Remove (your own accounts only; filled by renderAcctActions) -->
@@ -353,7 +353,7 @@
 
                 <!-- Balance history for this account -->
                 <div class="card" style="padding: 16px; gap: 8px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #71717A;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #8A8A93;">
                         <span id="acct-graph-title">Balance</span>
                         <span style="color: #00FF85; font-weight: 600;"><span id="acct-graph-pct">…</span></span>
                     </div>
@@ -369,9 +369,9 @@
                         <path id="acct-graph-area" d="" fill="url(#grad-acct)"/>
                         <g id="acct-graph-markers" pointer-events="none"></g>
                     </svg>
-                    <div id="acct-graph-empty" style="display: none; font-size: 12px; color: #71717A; text-align: center; padding: 18px 0;">Not enough history to draw a graph</div>
-                    <div id="acct-graph-labels" style="display: flex; justify-content: space-between; font-size: 10px; color: #71717A; padding-top: 2px;"></div>
-                    <div id="acct-graph-note" style="font-size: 11px; color: #71717A;"></div>
+                    <div id="acct-graph-empty" style="display: none; font-size: 12px; color: #8A8A93; text-align: center; padding: 18px 0;">Not enough history to draw a graph</div>
+                    <div id="acct-graph-labels" style="display: flex; justify-content: space-between; font-size: 10px; color: #8A8A93; padding-top: 2px;"></div>
+                    <div id="acct-graph-note" style="font-size: 11px; color: #8A8A93;"></div>
                 </div>
 
                 <!-- What's inside an investment account (holdings.js). Hidden for other accounts. -->
@@ -388,7 +388,7 @@
                     <div id="acct-tx-filters" style="display: flex; gap: 6px;"></div>
                     <div id="acct-tx-list"></div>
                     <button id="acct-tx-more" class="tx-more interactive-btn" onclick="showMoreAcctTx()" hidden>Show more</button>
-                    <div id="acct-tx-note" style="font-size: 11px; color: #71717A; line-height: 1.4;"></div>
+                    <div id="acct-tx-note" style="font-size: 11px; color: #8A8A93; line-height: 1.4;"></div>
                 </div>
 
                 <!-- Details -->
@@ -435,21 +435,21 @@
                 <div class="card" style="align-items: center; text-align: center; gap: 6px;">
                     <div id="profile-avatar" style="width: 72px; height: 72px; border-radius: 50%; background: #1E1E24; border: 2px solid #00FF85; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 800; box-shadow: 0 0 18px rgba(0, 255, 133, 0.25);"></div>
                     <div id="profile-name" style="font-size: 18px; font-weight: 700; margin-top: 6px;"></div>
-                    <div id="profile-email" style="font-size: 13px; color: #71717A;"></div>
+                    <div id="profile-email" style="font-size: 13px; color: #8A8A93;"></div>
                     <div id="profile-since" style="font-size: 11px; color: #00FF85; background: #18181B; border: 1px solid #27272A; border-radius: 12px; padding: 3px 10px; margin-top: 4px; font-weight: 600;"></div>
                     <!-- Whether your data is uploaded to your account (cloud.js). Hidden in the demo. -->
-                    <div id="profile-sync" style="font-size: 12px; color: #71717A; margin-top: 2px;" hidden></div>
+                    <div id="profile-sync" style="font-size: 12px; color: #8A8A93; margin-top: 2px;" hidden></div>
                 </div>
 
                 <!-- Account -->
                 <div>
                     <div class="section-label">Account</div>
                     <div class="settings-group">
-                        <div class="settings-row" onclick="openPersonalDetails()">
+                        <div class="settings-row" role="button" tabindex="0" onclick="openPersonalDetails()">
                             <span class="row-label"><span class="row-icon">👤</span>Personal details</span>
                             <span class="row-value">›</span>
                         </div>
-                        <div class="settings-row" onclick="goToLinkedAccounts()">
+                        <div class="settings-row" role="button" tabindex="0" onclick="goToLinkedAccounts()">
                             <span class="row-label"><span class="row-icon">🔗</span>Linked accounts</span>
                             <span class="row-value"><span id="profile-linked-count"></span> ›</span>
                         </div>
@@ -467,15 +467,15 @@
                     <div class="settings-group">
                         <div class="settings-row" style="flex-direction: column; align-items: stretch; cursor: default;">
                             <span class="row-label"><span class="row-icon">💱</span>Display currency</span>
-                            <select id="profile-currency" onchange="setDisplayCurrency(this.value)" style="background: #121216; border: 1px solid #27272A; border-radius: 10px; padding: 8px; color: #fff; font-size: 13px;"></select>
+                            <select id="profile-currency" aria-label="Display currency" onchange="setDisplayCurrency(this.value)" style="background: #121216; border: 1px solid #27272A; border-radius: 10px; padding: 8px; color: #fff; font-size: 13px;"></select>
                         </div>
-                        <div class="settings-row" id="sample-data-row" onclick="toggleSampleData()">
+                        <div class="settings-row" id="sample-data-row" role="switch" aria-checked="false" tabindex="0" onclick="toggleSampleData()">
                             <span class="row-label"><span class="row-icon">🧪</span><span>Show sample data<small class="row-sub">Example accounts alongside your own</small></span></span>
-                            <div class="toggle" data-setting="showSampleData"></div>
+                            <div class="toggle" data-setting="showSampleData" aria-hidden="true"></div>
                         </div>
-                        <div class="settings-row" onclick="toggleNotifications()">
+                        <div class="settings-row" role="switch" aria-checked="false" tabindex="0" onclick="toggleNotifications()">
                             <span class="row-label"><span class="row-icon">🔔</span><span>Daily summary<small class="row-sub">Your net worth change when you open Isar</small></span></span>
-                            <div class="toggle" data-setting="notifications"></div>
+                            <div class="toggle" data-setting="notifications" aria-hidden="true"></div>
                         </div>
                     </div>
                 </div>
@@ -484,15 +484,15 @@
                 <div>
                     <div class="section-label">Support</div>
                     <div class="settings-group">
-                        <div class="settings-row" onclick="openHelp()">
+                        <div class="settings-row" role="button" tabindex="0" onclick="openHelp()">
                             <span class="row-label"><span class="row-icon">💬</span>Help &amp; support</span>
                             <span class="row-value">›</span>
                         </div>
-                        <div class="settings-row" onclick="openPrivacy()">
+                        <div class="settings-row" role="button" tabindex="0" onclick="openPrivacy()">
                             <span class="row-label"><span class="row-icon">📄</span>Privacy &amp; terms</span>
                             <span class="row-value">›</span>
                         </div>
-                        <div class="settings-row" onclick="openAbout()">
+                        <div class="settings-row" role="button" tabindex="0" onclick="openAbout()">
                             <span class="row-label"><span class="row-icon">ℹ️</span>About Isar</span>
                             <span class="row-value">v1.0.0 ›</span>
                         </div>
@@ -504,13 +504,13 @@
 
             <!-- Sign-out confirmation -->
             <div id="signout-dialog" style="display: none; position: absolute; inset: 0; background: rgba(9,9,11,0.85); backdrop-filter: blur(8px); z-index: 5; align-items: center; justify-content: center; padding: 24px;">
-                <div style="background: #121216; border: 1px solid #27272A; border-radius: 24px; padding: 24px; width: 100%; display: flex; flex-direction: column; gap: 16px; text-align: center; box-shadow: 0 25px 50px rgba(0,0,0,0.9);">
+                <div role="alertdialog" aria-modal="true" aria-labelledby="signout-title" aria-describedby="signout-desc" style="background: #121216; border: 1px solid #27272A; border-radius: 24px; padding: 24px; width: 100%; display: flex; flex-direction: column; gap: 16px; text-align: center; box-shadow: 0 25px 50px rgba(0,0,0,0.9);">
                     <div>
                         <h3 id="signout-title" style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">Sign out of Isar?</h3>
                         <p id="signout-desc" style="font-size: 13px; color: #A1A1AA; line-height: 1.4;">You'll need to sign in again to see your balances.</p>
                     </div>
                     <div style="display: flex; gap: 10px;">
-                        <button onclick="closeSignOutDialog()" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;">Cancel</button>
+                        <button id="signout-cancel" onclick="closeSignOutDialog()" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;">Cancel</button>
                         <button id="signout-confirm" onclick="confirmSignOut()" style="flex: 1; background: #FF4D6D; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; cursor: pointer;">Sign out</button>
                     </div>
                 </div>
@@ -528,19 +528,9 @@
             <div class="content" id="info-content"></div>
         </div>
 
-        <!-- Apple-style Secure Modal Overlay (Contained strictly inside phone container) -->
+        <!-- The shared pop-up (forms, notices, confirmations). ui.js fills it each time it opens (openModal). -->
         <div id="secure-modal" style="display: none; position: absolute; inset: 0; background: rgba(9,9,11,0.85); backdrop-filter: blur(8px); z-index: 100; align-items: center; justify-content: center; padding: 24px;">
-            <div id="modal-content-box" style="background: #121216; border: 1px solid #27272A; border-radius: 24px; padding: 24px; width: 100%; display: flex; flex-direction: column; gap: 16px; text-align: center; box-shadow: 0 25px 50px rgba(0,0,0,0.9);">
-                <div id="modal-icon" style="width: 48px; height: 48px; border-radius: 12px; background: #00FF85; color: #000; font-size: 20px; font-weight: 800; display: flex; align-items: center; justify-content: center; margin: 0 auto;">C</div>
-                <div>
-                    <h3 id="modal-title" style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">Add an account</h3>
-                    <p id="modal-desc" style="font-size: 13px; color: #A1A1AA; line-height: 1.4;">Isar only ever reads balances — it can never move your money.</p>
-                </div>
-                <div id="modal-actions" style="display: flex; gap: 10px;">
-                    <button onclick="closeModal()" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;">Cancel</button>
-                    <button onclick="startSecureConnect()" style="flex: 1; background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; cursor: pointer;">Okay</button>
-                </div>
-            </div>
+            <div id="modal-content-box" role="dialog" aria-modal="true" style="background: #121216; border: 1px solid #27272A; border-radius: 24px; padding: 24px; width: 100%; display: flex; flex-direction: column; gap: 16px; text-align: center; box-shadow: 0 25px 50px rgba(0,0,0,0.9);"></div>
         </div>
 
         <!-- First-run setup (setup.js): shown once after creating an account. Sits under pop-ups,
@@ -551,7 +541,7 @@
             <div id="setup-currency" class="auth-view">
                 <h2 class="auth-heading">What's your home currency?</h2>
                 <p class="auth-sub">Your net worth is shown in this currency. You can change it any time.</p>
-                <input class="auth-input" id="setup-currency-search" type="search" placeholder="Search currencies" oninput="renderSetupCurrencies()" autocomplete="off">
+                <input class="auth-input" id="setup-currency-search" type="search" aria-label="Search currencies" placeholder="Search currencies" oninput="renderSetupCurrencies()" autocomplete="off">
                 <div id="setup-currency-list" class="setup-list grow"></div>
                 <button class="auth-btn primary" onclick="confirmSetupCurrency()">Continue</button>
             </div>
@@ -561,7 +551,7 @@
                 <h2 class="auth-heading">Add your first account</h2>
                 <p class="auth-sub">Search for your bank. Banks marked Connect update by themselves; the rest you enter by hand.</p>
                 <div id="setup-added" class="setup-list"></div>
-                <input class="auth-input" id="setup-bank-search" type="search" placeholder="Search banks, brokers and crypto" oninput="renderSetupBanks()" autocomplete="off">
+                <input class="auth-input" id="setup-bank-search" type="search" aria-label="Search banks, brokers and crypto" placeholder="Search banks, brokers and crypto" oninput="renderSetupBanks()" autocomplete="off">
                 <div class="setup-list-label" id="setup-banks-label">Popular banks</div>
                 <div id="setup-bank-list" class="setup-list grow"></div>
                 <button class="auth-btn primary" id="setup-continue" onclick="showSetupStep(3)" hidden>Continue</button>
@@ -602,8 +592,8 @@
                 <button type="button" class="auth-back" onclick="showAuthView('auth-welcome')" aria-label="Back">‹</button>
                 <h2 class="auth-heading">Welcome back</h2>
                 <p class="auth-sub" id="signin-sub">Sign in to see your net worth.</p>
-                <input class="auth-input" id="signin-email" type="email" placeholder="Email" autocomplete="username" inputmode="email" autocapitalize="off" required>
-                <input class="auth-input" id="signin-password" type="password" placeholder="Password" autocomplete="current-password" required>
+                <input class="auth-input" id="signin-email" type="email" aria-label="Email" placeholder="Email" autocomplete="username" inputmode="email" autocapitalize="off" required>
+                <input class="auth-input" id="signin-password" type="password" aria-label="Password" placeholder="Password" autocomplete="current-password" required>
                 <p class="auth-error" id="signin-error" hidden></p>
                 <button class="auth-btn primary" type="submit">Sign in</button>
                 <button type="button" class="auth-link" onclick="openForgotPassword()">Forgot password?</button>
@@ -614,7 +604,7 @@
                 <button type="button" class="auth-back" onclick="showAuthView('auth-signin')" aria-label="Back">‹</button>
                 <h2 class="auth-heading">Reset your password</h2>
                 <p class="auth-sub">Enter your email and we'll send you a link to choose a new password.</p>
-                <input class="auth-input" id="forgot-email" type="email" placeholder="Email" autocomplete="username" inputmode="email" autocapitalize="off" required>
+                <input class="auth-input" id="forgot-email" type="email" aria-label="Email" placeholder="Email" autocomplete="username" inputmode="email" autocapitalize="off" required>
                 <p class="auth-error" id="forgot-error" hidden></p>
                 <button class="auth-btn primary" type="submit">Send link</button>
             </form>
@@ -635,7 +625,7 @@
                 <button type="button" class="auth-back" onclick="showAuthView('auth-welcome')" aria-label="Back">‹</button>
                 <h2 class="auth-heading">Check your email</h2>
                 <p class="auth-sub" id="verify-text"></p>
-                <input class="auth-input auth-code" id="verify-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code" required>
+                <input class="auth-input auth-code" id="verify-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" aria-label="Code from the email" placeholder="Code" required>
                 <p class="auth-error" id="verify-error" hidden></p>
                 <button class="auth-btn primary" type="submit">Confirm and open Isar</button>
                 <button type="button" class="auth-link" id="verify-resend" onclick="resendVerifyCode()">Send a new code</button>
@@ -645,7 +635,7 @@
             <form id="auth-newpass" class="auth-view" hidden onsubmit="submitNewPassword(event)" novalidate>
                 <h2 class="auth-heading">Choose a new password</h2>
                 <p class="auth-sub">At least 8 characters.</p>
-                <input class="auth-input" id="newpass-password" type="password" placeholder="New password" autocomplete="new-password" required>
+                <input class="auth-input" id="newpass-password" type="password" aria-label="New password" placeholder="New password" autocomplete="new-password" required>
                 <p class="auth-error" id="newpass-error" hidden></p>
                 <button class="auth-btn primary" type="submit">Save and sign in</button>
             </form>
@@ -655,9 +645,9 @@
                 <button type="button" class="auth-back" onclick="showAuthView('auth-welcome')" aria-label="Back">‹</button>
                 <h2 class="auth-heading">Create your account</h2>
                 <p class="auth-sub">Track every account, in every currency, in one place.</p>
-                <input class="auth-input" id="signup-name" type="text" placeholder="Full name" autocomplete="name" autocapitalize="words" required>
-                <input class="auth-input" id="signup-email" type="email" placeholder="Email" autocomplete="username" inputmode="email" autocapitalize="off" required>
-                <input class="auth-input" id="signup-password" type="password" placeholder="Password (8+ characters)" autocomplete="new-password" required>
+                <input class="auth-input" id="signup-name" type="text" aria-label="Full name" placeholder="Full name" autocomplete="name" autocapitalize="words" required>
+                <input class="auth-input" id="signup-email" type="email" aria-label="Email" placeholder="Email" autocomplete="username" inputmode="email" autocapitalize="off" required>
+                <input class="auth-input" id="signup-password" type="password" aria-label="Password, 8 or more characters" placeholder="Password (8+ characters)" autocomplete="new-password" required>
                 <p class="auth-error" id="signup-error" hidden></p>
                 <button class="auth-btn primary" type="submit">Create account</button>
                 <p class="auth-note">We'll email you a code to confirm your address. Your data is saved to your account, so it's on every device you sign in on.</p>
@@ -665,17 +655,19 @@
         </div>
 
         <!-- Short message that slides in at the top (showToast in ui.js) -->
-        <div id="toast" class="toast" hidden></div>
+        <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     </div>
 
     <!-- Scripts load in this order; main.js must stay last. -->
     <script src="js/historynetworth.js"></script>
     <script src="js/data.js"></script>
+    <script src="js/util.js"></script>
     <!-- Supabase's official code (sign-in and database), a fixed version so it never changes under us -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.min.js" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
     <script src="js/auth.js"></script>
     <script src="js/storage.js"></script>
+    <script src="js/accountstore.js"></script>
     <script src="js/cloud.js"></script>
     <script src="js/state.js"></script>
     <script src="js/history.js"></script>

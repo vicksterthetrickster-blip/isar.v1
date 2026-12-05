@@ -75,7 +75,7 @@ function renderPerfTimeframes() {
     if (!el) return;
     el.innerHTML = PERF_TIMEFRAMES.map(pair => {
         const active = pair[1] === activeTimeframe;
-        return '<button class="interactive-btn perf-timeframe-btn" onclick="setTimeframe(\'' + pair[1] + '\')" style="' +
+        return '<button class="interactive-btn perf-timeframe-btn" data-id="' + escapeHTML(pair[1]) + '" aria-pressed="' + active + '" onclick="setTimeframe(this.dataset.id)" style="' +
             'border: 1px solid ' + (active ? '#00FF85' : '#27272A') + '; background: ' + (active ? '#27272A' : '#18181B') + '; ' +
             'color: ' + (active ? '#00FF85' : '#fff') + '; font-weight: ' + (active ? '700' : '600') + ';">' + pair[0] + '</button>';
     }).join('');
@@ -91,7 +91,7 @@ function renderPerfSummary(points, clipped) {
         asOf.innerText = '';
         total.innerText = points.length ? meta.symbol + formatMoney(points[0].value) : '—';
         change.innerText = 'Not enough history in this window yet';
-        change.style.color = '#71717A';
+        change.style.color = '#8A8A93';
         return;
     }
     // The total shows everything; the change is like-for-like (lfl).
@@ -171,10 +171,10 @@ function renderPerfStats(points) {
 function perfMoverRowHTML(m) {
     const meta = CURRENCY_META[activeCurrency];
     const up = m.delta >= 0;
-    return '<div class="settings-row" style="cursor: pointer;" onclick="closePerformance(); openAccount(\'' + m.account.id + '\')">' +
+    return '<div class="settings-row" style="cursor: pointer;" role="button" tabindex="0" data-id="' + escapeHTML(m.account.id) + '" onclick="closePerformance(); openAccount(this.dataset.id)">' +
         '<span class="row-label">' +
             bankIconHTML(m.account, 28) +
-            m.account.name +
+            escapeHTML(m.account.name) +
         '</span>' +
         '<span style="text-align: right;">' +
             '<div style="color: ' + (up ? '#00FF85' : '#FF4D6D') + ';">' + (up ? '+' : '−') + meta.symbol + formatMoney(Math.abs(m.delta)) + '</div>' +
@@ -188,7 +188,7 @@ function renderPerfContrib() {
     const el = document.getElementById('perf-contrib');
     el.innerHTML = contributions.length
         ? contributions.map(perfMoverRowHTML).join('')
-        : '<div class="settings-row" style="cursor: default;"><span class="row-label" style="color: #71717A;">Not enough history in this window yet</span></div>';
+        : '<div class="settings-row" style="cursor: default;"><span class="row-label" style="color: #8A8A93;">Not enough history in this window yet</span></div>';
 }
 
 function renderPerformanceScreen() {

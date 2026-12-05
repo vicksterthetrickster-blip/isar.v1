@@ -1,0 +1,14 @@
+{
+    "compilerOptions": {
+        "allowJs": true,
+        "checkJs": false,
+        "noEmit": true,
+        "target": "es2023",
+        "lib": ["es2023", "dom", "dom.iterable"],
+        "module": "preserve",
+        "moduleResolution": "bundler",
+        "types": [],
+        "skipLibCheck": true
+    },
+    "include": ["isar.v1/js/*.js", "isar.v1/api/*.js"]
+}

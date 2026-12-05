@@ -5,20 +5,20 @@
 // their own), then asks each connection's provider for every account's current balance.
 // One bank having a bad day doesn't break the rest: errors are reported per account.
 
-import { requireUser, readRowsAsUser, updateRowAsUser } from './_server.js';
+import { requireUser, readRowsAsUser, updateRowAsUser, publicMessage } from './_server.js';
 import { providerOf } from './_providers.js';
 
 export default async function handler(request, response) {
     response.setHeader('Cache-Control', 'no-store');
 
-    const user = await requireUser(request);
-    if (!user) return response.status(401).json({ ok: false, error: 'Sign in to Isar first.' });
+    const user = await requireUser(request, response);
+    if (!user) return;
 
     let connections;
     try {
         connections = await readRowsAsUser(request, 'bank_connections', '*');
     } catch (error) {
-        return response.status(502).json({ ok: false, error: 'Could not read your connections: ' + error.message });
+        return response.status(502).json({ ok: false, error: publicMessage(error, 'Could not read your connections. Try again shortly.', 'bank-sync read') });
     }
 
     // Every bank at the same time, so one slow bank can't make the whole sync time out.
@@ -53,7 +53,9 @@ async function syncConnection(connection, request, user) {
                 await updateRowAsUser(request, 'bank_connections', connection.id, { accounts: merged });
                 accounts = merged;
             }
-        } catch (e) { /* keep the saved list; the balance reads below report the problem */ }
+        } catch (e) {
+            console.error('[isar api] refreshAccounts failed:', e);   // keep the saved list; the balance reads below report the problem
+        }
     }
     if (!accounts.length) return [{ ...base, uid: null, error: 'no_accounts' }];
 
@@ -71,10 +73,10 @@ async function syncConnection(connection, request, user) {
             entry.error = 'consent_expired';       // the person needs to approve the bank again
         } else {
             try {
-                const balance = await provider.getBalance({ account, request, user });
+                const balance = await provider.getBalance({ connection, account, request, user });
                 Object.assign(entry, balance, { currency: upper(balance.currency) || entry.currency });
             } catch (error) {
-                entry.error = error.message || 'unknown_error';
+                entry.error = publicMessage(error, 'The bank didn\'t answer. Isar will try again shortly.', 'balance read');
             }
         }
         results.push(entry);
@@ -94,7 +96,7 @@ async function syncConnection(connection, request, user) {
 // If it comes back in time, it's simply in the live list again, with nothing lost.
 const MISSING_GRACE_DAYS = 7;
 
-function mergeAccountLists(saved, live) {
+export function mergeAccountLists(saved, live) {      // exported for tests/bank-sync.test.mjs
     const today = new Date().toISOString().slice(0, 10);
     const liveUids = new Set(live.map(a => a.uid));
     const liveBankAccounts = new Set(live.map(bankAccountOf));

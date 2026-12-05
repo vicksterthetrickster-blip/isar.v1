@@ -74,6 +74,8 @@ function startApp() {
 // --- Start-up: runs last, once every function and variable above exists ---
 // Nobody signed in: only the sign-in screen. Signing in reloads the page and lands here again.
 // Signed in for the first time: the app starts underneath and the setup screens show on top.
+initStorage();                          // your saved data, settings and accounts (storage.js)
+initCloud();                            // what this device knows about the online copy (cloud.js)
 takeBankReturn();                       // back from a bank: keep its code until someone is signed in (bankconnect.js)
 watchSignIn();                          // checks the sign-in with Supabase, and handles links from Isar's emails
 if (getSession()) {

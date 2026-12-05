@@ -7,7 +7,9 @@
 //     `user_data` table. The database rules only let you read and change your own row.
 //   - On start-up, if your row was changed on another device since this one last synced, that
 //     newer copy is used instead (the app reloads once to show it).
-//   - If both changed (e.g. you edited offline here and online elsewhere), the newer change wins.
+//   - If both changed (e.g. you edited offline here and online elsewhere), the two copies are
+//     COMBINED (mergeSavedData): nothing either device added is thrown away. Where both changed
+//     the same thing, the newer change wins.
 // The demo and the sign-in screens never touch the cloud.
 
 const CLOUD_TABLE = 'user_data';
@@ -20,7 +22,16 @@ function cloudMetaKeyFor(session) {
 // What this device knows about syncing:
 //   version  the row's `updated_at` when this device last downloaded or uploaded it
 //   dirtyAt  when the first change that hasn't been uploaded yet was made (null = all uploaded)
-const CLOUD_META_KEY = AUTH_SESSION && !AUTH_SESSION.demo ? cloudMetaKeyFor(AUTH_SESSION) : null;
+// All three are set by initCloud() on start-up (main.js). Null = no online copy (signed out or demo).
+let CLOUD_META_KEY = null;
+let cloudMeta = {};
+let CLOUD_META_AT_START = {};     // as it was before this visit changed anything
+
+function initCloud() {
+    CLOUD_META_KEY = AUTH_SESSION && !AUTH_SESSION.demo ? cloudMetaKeyFor(AUTH_SESSION) : null;
+    cloudMeta = CLOUD_META_KEY ? readCloudMeta(CLOUD_META_KEY) : {};
+    CLOUD_META_AT_START = Object.assign({}, cloudMeta);
+}
 
 function readCloudMeta(key) {
     try {
@@ -31,8 +42,6 @@ function readCloudMeta(key) {
     }
 }
 
-let cloudMeta = CLOUD_META_KEY ? readCloudMeta(CLOUD_META_KEY) : {};
-const CLOUD_META_AT_START = Object.assign({}, cloudMeta);   // as it was before this visit changed anything
 let cloudReady = false;           // true once start-up has compared this device with the online copy
 let cloudChanges = 0;             // counts changes, so one made during an upload isn't forgotten
 let cloudUploadTimer = null;
@@ -82,11 +91,30 @@ async function uploadToCloud() {
         setCloudStatus(cloudMeta.dirtyAt ? 'saving' : 'saved');
     } catch (e) {
         console.warn('Could not upload your data; it will try again later.', e);
-        setCloudStatus('offline');
+        reportCloudFailure(e, 'Your changes couldn\'t be saved to your Isar account');
     } finally {
         cloudUploading = null;
     }
     if (cloudMeta.dirtyAt && cloudChanges !== changesAtStart) uploadToCloud();
+}
+
+// No internet is normal on a phone: the status line says so, and it retries later. Anything
+// else means the server refused (e.g. a database rule or an outage), which used to show as
+// "Offline" too, so nobody could tell. That's said once per visit in a pop-up, and stays on the
+// status line. Changes are kept on this device and retried either way.
+let cloudRefusalShown = false;
+function isOfflineError(error) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+    const message = String((error && (error.message || error.details)) || error || '');
+    return /failed to fetch|network|load failed|fetch failed|timed? ?out/i.test(message);
+}
+
+function reportCloudFailure(error, title) {
+    if (isOfflineError(error)) return setCloudStatus('offline');
+    setCloudStatus('refused');
+    if (cloudRefusalShown) return;
+    cloudRefusalShown = true;
+    showNotice(title, 'Isar\'s server didn\'t accept them. They\'re kept on this device, and Isar keeps trying every few minutes.');
 }
 
 // Uploads anything waiting, straight away (before signing out, or when the app is closed).
@@ -101,14 +129,15 @@ async function fetchCloudRow(userId) {
 }
 
 // Used when signing in: puts your online copy on this device before the app opens, unless this
-// device has newer changes that never uploaded.
+// device has changes that never uploaded. Those are left for start-up (compareWithCloud) to
+// combine with the online copy. (Before, older un-uploaded changes were overwritten here.)
 async function downloadCloudDataFor(session) {
     if (!SUPABASE_CLIENT) return;
     try {
         const row = await fetchCloudRow(session.userId);
         if (!row) return;
         const meta = readCloudMeta(cloudMetaKeyFor(session));
-        if (meta.dirtyAt && new Date(meta.dirtyAt) > new Date(row.updated_at)) return;
+        if (meta.dirtyAt) return;
         localStorage.setItem(savedDataKeyFor(session), JSON.stringify(row.data));
         localStorage.setItem(cloudMetaKeyFor(session), JSON.stringify({ version: row.updated_at, dirtyAt: null }));
     } catch (e) {
@@ -155,7 +184,7 @@ async function compareWithCloud() {
         row = await fetchCloudRow(AUTH_SESSION.userId);
     } catch (e) {
         console.warn('Could not reach your online data; using this device\'s copy for now.', e);
-        return setCloudStatus('offline');
+        return reportCloudFailure(e, 'Isar couldn\'t check your account\'s online copy');
     }
     if (cloudReady) return;               // another check finished first
 
@@ -169,19 +198,86 @@ async function compareWithCloud() {
     }
 
     const changedElsewhere = row.updated_at !== CLOUD_META_AT_START.version;
-    const newerHere = !!CLOUD_META_AT_START.dirtyAt && new Date(CLOUD_META_AT_START.dirtyAt) > new Date(row.updated_at);
-    if (changedElsewhere && !newerHere) {
-        // Another device saved something newer: use that copy and reload to show it.
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(row.data)); } catch (e) { return setCloudStatus('offline'); }
-        cloudMeta = { version: row.updated_at, dirtyAt: null };
+    const changedHere = !!CLOUD_META_AT_START.dirtyAt;
+    if (changedElsewhere) {
+        // Another device saved something. With nothing new here, its copy is used as it is. With
+        // changes here too, the two are combined, so neither device's changes are lost (before,
+        // whichever changed last replaced the other). Then the app reloads to show the result,
+        // and the combined copy uploads.
+        const newerHere = changedHere && new Date(CLOUD_META_AT_START.dirtyAt) > new Date(row.updated_at);
+        const data = changedHere ? mergeSavedData(SAVED, row.data, newerHere) : row.data;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { warnStorageFailed(); return setCloudStatus('refused'); }
+        cloudMeta = { version: row.updated_at, dirtyAt: changedHere ? new Date().toISOString() : null, importOffered: cloudMeta.importOffered, combined: changedHere || undefined };
         writeCloudMeta();
         location.reload();
         return;
     }
     cloudReady = true;
+    if (cloudMeta.combined) {
+        delete cloudMeta.combined;
+        writeCloudMeta();
+        showToast('Combined this device\'s changes with your other device\'s');
+    }
     if (cloudMeta.dirtyAt) await uploadToCloud();
     else setCloudStatus('saved');
     offerDataFromBefore();
+}
+
+// --- Combining two copies of your saved data ---
+// `local` is this device's, `remote` the online one; `localNewer` says whose change was last.
+// Nothing either copy has is dropped:
+//   - accounts are matched by id; an account in both keeps the newer copy's details, with its
+//     transactions combined by id and its balance history combined by date
+//   - daily snapshots are combined by date
+//   - for single settings (display currency, settings...), the newer copy wins
+// One limit: an account removed on one device comes back if the other still has it, because a
+// removal leaves no trace to compare. Showing it again is safer than losing one.
+function mergeSavedData(local, remote, localNewer) {
+    const newer = (localNewer ? local : remote) || {};
+    const older = (localNewer ? remote : local) || {};
+    const list = value => (Array.isArray(value) ? value.filter(Boolean) : []);
+
+    const merged = Object.assign({}, older, newer);
+    merged.settings = Object.assign({}, older.settings, newer.settings);
+    merged.setupDone = older.setupDone === true || newer.setupDone === true;
+    merged.snapshots = mergeByKey(list(older.snapshots), list(newer.snapshots), s => s.date)
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+    const olderAccounts = new Map(list(older.linkedAccounts).map(a => [a.id, a]));
+    const newerIds = new Set(list(newer.linkedAccounts).map(a => a.id));
+    merged.linkedAccounts = list(newer.linkedAccounts).map(account => {
+        const other = olderAccounts.get(account.id);
+        if (!other) return account;
+        const combined = Object.assign({}, other, account);
+        if (Array.isArray(other.transactions) || Array.isArray(account.transactions)) {
+            // Whichever copy read the bank last knows best what's still pending: the other
+            // copy's pending ones are dropped, or one that has since gone through counts twice.
+            const fresher = (other.txFetchedAt || 0) > (account.txFetchedAt || 0) ? other : account;
+            const staler = fresher === account ? other : account;
+            BANK_TX_FIELDS.forEach(field => { combined[field] = fresher[field]; });
+            combined.transactions = mergeByKey(list(staler.transactions).filter(t => t.category !== 'Pending'), list(fresher.transactions), transactionKey);
+        }
+        if (Array.isArray(other.history) || Array.isArray(account.history)) {
+            combined.history = mergeByKey(list(other.history), list(account.history), h => h.date)
+                .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+        }
+        return combined;
+    }).concat(list(older.linkedAccounts).filter(a => !newerIds.has(a.id)));
+    return merged;
+}
+
+// What an account knows about its last bank read: these travel together with the list.
+const BANK_TX_FIELDS = ['txFetchedAt', 'txCompleteAt', 'txTruncated', 'txError', 'txCoveredFrom', 'anchorDay'];
+
+// Items from both lists, one per key; where both have one, `newer`'s wins (in its place).
+function mergeByKey(older, newer, keyOf) {
+    const newerKeys = new Set(newer.map(keyOf));
+    return older.filter(item => !newerKeys.has(keyOf(item))).concat(newer);
+}
+
+// A transaction's id, or (for one without) what it is: its day, amount and description.
+function transactionKey(t) {
+    return t.id || [t.date, t.amount, t.description].join('|');
 }
 
 // --- Bringing over data from the old on-device accounts ---
@@ -238,6 +334,7 @@ function setCloudStatus(status) {
     el.innerText = {
         saved: '✓ Saved to your account',
         saving: 'Saving to your account…',
-        offline: 'Offline · changes upload when you\'re back online'
+        offline: 'Offline · changes upload when you\'re back online',
+        refused: 'Couldn\'t save to your account · kept on this device, retrying'
     }[status] || '';
 }

@@ -52,7 +52,7 @@ function renderSetupCurrencies() {
     const query = document.getElementById('setup-currency-search').value.trim().toLowerCase();
     const list = CURRENCIES.filter(c => !query || c.code.toLowerCase().includes(query) || c.name.toLowerCase().includes(query));
     document.getElementById('setup-currency-list').innerHTML = list.map(c =>
-        '<button class="setup-item' + (c.code === setupCurrency ? ' selected' : '') + '" onclick="pickSetupCurrency(\'' + c.code + '\')">' +
+        '<button class="setup-item' + (c.code === setupCurrency ? ' selected' : '') + '" aria-pressed="' + (c.code === setupCurrency) + '" data-code="' + escapeHTML(c.code) + '" onclick="pickSetupCurrency(this.dataset.code)">' +
             '<span class="setup-flag">' + c.flag + '</span>' +
             '<span class="setup-item-name">' + c.name + '<small>' + c.code + '</small></span>' +
             '<span class="setup-tick">✓</span>' +
@@ -94,14 +94,17 @@ function renderSetupBanks() {
     const connectable = query ? connectableBankMatches(query, renderSetupBanks) : [];
     document.getElementById('setup-banks-label').innerText = query ? 'Results' : 'Popular banks';
     document.getElementById('setup-bank-list').innerHTML = connectable.map(x =>
-        '<button class="setup-item" onclick="startSearchedBankConnect(' + x.index + ')">' + connectableBankIcon(x.bank, 32) +
-            '<span class="setup-item-name">' + highlightBankName(escapeHTML(x.bank.name), query) + '<small>Updates by itself · read-only</small></span>' +
+        '<button class="setup-item" data-index="' + x.index + '" onclick="startSearchedBankConnect(Number(this.dataset.index))">' + connectableBankIcon(x.bank, 32) +
+            '<span class="setup-item-name">' + highlightBankName(x.bank.name, query) + '<small>Updates by itself · read-only</small></span>' +
             '<span class="setup-add">Connect</span>' +
         '</button>'
     ).join('') + banks.map(b => {
         const linked = isBankLinked(b.name);
-        return '<button class="setup-item" onclick="promptConnect(' + topBanks.indexOf(b) + ')">' + bankIconHTML(b, 32) +
-            '<span class="setup-item-name">' + (query ? highlightBankName(b.name, query) : escapeHTML(b.name)) + '<small>Enter the balance yourself</small></span>' +
+        // Search results here are the "add by hand" ones (real banks are listed above them);
+        // a suggested bank connects for real when it can, otherwise it's added by hand.
+        const onclick = query ? 'onclick="promptConnect(Number(this.dataset.index))"' : 'onclick="linkSuggestedBank(Number(this.dataset.index))"';
+        return '<button class="setup-item" data-index="' + topBanks.indexOf(b) + '" ' + onclick + '>' + bankIconHTML(b, 32) +
+            '<span class="setup-item-name">' + (query ? highlightBankName(b.name, query) : escapeHTML(b.name)) + '<small>' + (query ? 'Enter the balance yourself' : 'Connect, or add by hand') + '</small></span>' +
             '<span class="setup-add' + (linked ? ' done' : '') + '">' + (linked ? 'Added ✓' : 'Add') + '</span>' +
         '</button>';
     }).join('') || '<div class="setup-empty">No banks match your search</div>';
@@ -124,5 +127,5 @@ function finishSetup() {
     saveData();
     const screen = document.getElementById('setup-screen');
     screen.classList.add('leaving');
-    setTimeout(() => { screen.hidden = true; screen.classList.remove('leaving'); }, 300);
+    whenAnimationEnds(screen, () => { screen.hidden = true; screen.classList.remove('leaving'); });
 }

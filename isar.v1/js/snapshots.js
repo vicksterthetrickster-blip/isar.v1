@@ -10,10 +10,40 @@
 // them from the server in this same shape.
 
 // Today's (or any date's) record, built from live ACCOUNTS balances and current rates.
+// `ratesDate` says which ECB day those rates are from (null = the built-in backup rates), so a
+// snapshot taken offline, on old rates, can be corrected later (repairSnapshotRates).
 function buildSnapshot(date) {
     const balances = {};
     ACCOUNTS.forEach(a => { balances[a.id] = a.balance; });
-    return { date: date, balances: balances, rates: Object.assign({}, EXCHANGE_RATES) };
+    return { date: date, balances: balances, rates: Object.assign({}, EXCHANGE_RATES), ratesDate: ratesAsOf || null };
+}
+
+// A snapshot taken offline kept whatever rates the device had: the built-in backup ones, or the
+// last ones downloaded, maybe weeks old. Once the ECB's rates for its day are downloaded
+// (rates.js), they replace those. Currencies the ECB doesn't have keep the snapshot's own rate.
+// Snapshots saved before `ratesDate` existed are only corrected when their rates are exactly
+// the built-in backup ones; otherwise there's no telling, so they're left alone.
+function repairSnapshotRates() {
+    let changed = false;
+    SAVED.snapshots.forEach(s => {
+        let had = s.ratesDate;
+        if (had === undefined) {
+            if (!usesBuiltInRates(s.rates)) return;
+            had = null;
+        }
+        const fixing = rateDateOnOrBefore(s.date);
+        if (!fixing || (had && fixing <= had)) return;
+        s.rates = Object.assign({}, s.rates, getRatesOnDate(s.date));
+        s.ratesDate = fixing;
+        changed = true;
+    });
+    if (changed) saveData();
+    return changed;
+}
+
+function usesBuiltInRates(rates) {
+    const codes = CURRENCIES.filter(c => c.code !== BASE_CURRENCY && rates[c.code] !== undefined);
+    return codes.length > 0 && codes.every(c => rates[c.code] === c.fallback);
 }
 
 // Saves today's snapshot. Called on start-up, after rates refresh, and after a bank is linked or removed.

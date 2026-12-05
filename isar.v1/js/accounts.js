@@ -27,18 +27,18 @@ function accountRowHTML(account, insideBank) {
     const name = !insideBank ? account.name
         : account.parentName ? account.currency                                  // one currency of a card
         : account.name === account.bankName ? account.currency + ' account' : account.name;
-    return '<div class="account-row" onclick="openAccount(\'' + account.id + '\')">' +
+    return '<div class="account-row" role="button" tabindex="0" data-id="' + escapeHTML(account.id) + '" onclick="openAccount(this.dataset.id)">' +
         '<div style="display: flex; align-items: center; gap: 12px; min-width: 0;">' +
             bankIconHTML(account, 36) +
             '<div><div style="font-size: 14px; font-weight: 600;">' + escapeHTML(name) + '</div>' +
-            '<div style="font-size: 12px; color: #71717A;">' + escapeHTML(account.type) + '</div></div>' +
+            '<div style="font-size: 12px; color: #8A8A93;">' + escapeHTML(account.type) + '</div></div>' +
         '</div>' +
         '<div style="display: flex; align-items: center; gap: 8px;">' +
             '<div style="text-align: right;">' +
                 '<div style="font-size: 14px; font-weight: 700;">' + formatAccountBalance(account) + '</div>' +
-                (converted ? '<div style="font-size: 12px; color: #71717A; margin-top: 2px;">' + converted + '</div>' : '') +
+                (converted ? '<div style="font-size: 12px; color: #8A8A93; margin-top: 2px;">' + converted + '</div>' : '') +
             '</div>' +
-            '<span style="font-size: 16px; color: #71717A;">›</span>' +
+            '<span style="font-size: 16px; color: #8A8A93;">›</span>' +
         '</div>' +
     '</div>';
 }
@@ -87,18 +87,18 @@ function bankRowHTML(accounts) {
     const first = accounts[0];
     const main = bankMainCurrency(accounts);
     const converted = main === activeCurrency ? '' : '≈ ' + formatAmount(bankTotalIn(accounts, activeCurrency), activeCurrency, true);
-    return '<div class="account-row" onclick="openBank(\'' + first.id + '\')">' +
+    return '<div class="account-row" role="button" tabindex="0" data-id="' + escapeHTML(first.id) + '" onclick="openBank(this.dataset.id)">' +
         '<div style="display: flex; align-items: center; gap: 12px; min-width: 0;">' +
             bankIconHTML(first, 36) +
             '<div><div style="font-size: 14px; font-weight: 600;">' + escapeHTML(first.bankName || first.name) + '</div>' +
-            '<div style="font-size: 12px; color: #71717A;">' + accounts.length + ' accounts</div></div>' +
+            '<div style="font-size: 12px; color: #8A8A93;">' + accounts.length + ' accounts</div></div>' +
         '</div>' +
         '<div style="display: flex; align-items: center; gap: 8px;">' +
             '<div style="text-align: right;">' +
                 '<div style="font-size: 14px; font-weight: 700;">' + formatAmount(bankTotalIn(accounts, main), main) + '</div>' +
-                (converted ? '<div style="font-size: 12px; color: #71717A; margin-top: 2px;">' + converted + '</div>' : '') +
+                (converted ? '<div style="font-size: 12px; color: #8A8A93; margin-top: 2px;">' + converted + '</div>' : '') +
             '</div>' +
-            '<span style="font-size: 16px; color: #71717A;">›</span>' +
+            '<span style="font-size: 16px; color: #8A8A93;">›</span>' +
         '</div>' +
     '</div>';
 }
@@ -144,9 +144,9 @@ function renderBankDetail() {
         '<div class="card" style="align-items: center; text-align: center; gap: 6px;">' +
             bankIconHTML(first, 56) +
             '<div style="font-size: 16px; font-weight: 700; margin-top: 4px;">' + escapeHTML(first.bankName || first.name) + '</div>' +
-            '<div style="font-size: 13px; color: #71717A;">' + accounts.length + (accounts.length === 1 ? ' account' : ' accounts') + ' · total in ' + main + '</div>' +
+            '<div style="font-size: 13px; color: #8A8A93;">' + accounts.length + (accounts.length === 1 ? ' account' : ' accounts') + ' · total in ' + main + '</div>' +
             '<div style="font-size: 28px; font-weight: 800; margin-top: 4px;">' + formatAmount(bankTotalIn(accounts, main), main) + '</div>' +
-            (converted ? '<div style="font-size: 13px; color: #71717A;">' + converted + '</div>' : '') +
+            (converted ? '<div style="font-size: 13px; color: #8A8A93;">' + converted + '</div>' : '') +
         '</div>' +
         '<div class="group-head"><span>Accounts</span><span></span></div>' +
         bankAccountListHTML(ordered) +
@@ -170,7 +170,7 @@ function bankAccountListHTML(ordered) {
 }
 
 function bankRawButtonHTML(connectionId, provider) {
-    return '<button class="interactive-btn" onclick="showBankRawData(\'' + connectionId + '\')" style="' + ACCT_BTN_STYLE +
+    return '<button class="interactive-btn" data-id="' + escapeHTML(connectionId) + '" onclick="showBankRawData(this.dataset.id)" style="' + ACCT_BTN_STYLE +
         'flex: none; width: 100%; margin-top: 12px; background: #18181B; color: #A1A1AA; border: 1px solid #27272A;">What ' +
         (provider === 'snaptrade' ? 'SnapTrade' : 'BankSync') + ' sends</button>';
 }
@@ -237,7 +237,7 @@ function setAccountTimeframe(label) {
 function renderAccountTimeframes() {
     document.getElementById('acct-timeframes').innerHTML = ACCOUNT_TIMEFRAMES.map(pair => {
         const active = pair[1] === accountTimeframe;
-        return '<button class="interactive-btn" onclick="setAccountTimeframe(\'' + pair[1] + '\')" style="flex: 1; padding: 6px 0; border-radius: 8px; font-size: 12px; ' +
+        return '<button class="interactive-btn" data-id="' + escapeHTML(pair[1]) + '" onclick="setAccountTimeframe(this.dataset.id)" style="flex: 1; padding: 6px 0; border-radius: 8px; font-size: 12px; ' +
             'border: 1px solid ' + (active ? '#00FF85' : '#27272A') + '; background: ' + (active ? '#27272A' : '#18181B') + '; ' +
             'color: ' + (active ? '#00FF85' : '#fff') + '; font-weight: ' + (active ? '700' : '600') + ';">' + pair[0] + '</button>';
     }).join('');
@@ -260,9 +260,9 @@ function renderAcctCurrencyMenu(account) {
         const meta = CURRENCY_META[code];
         const value = convertFromBase(convertToBase(account.balance, account.currency), code);
         const activeClass = code === acctViewCurrency ? ' active' : '';
-        return `<button class="dropdown-item${activeClass}" onclick="setAcctViewCurrency('${code}')">` +
+        return `<button class="dropdown-item${activeClass}" data-id="${escapeHTML(code)}" onclick="setAcctViewCurrency(this.dataset.id)">` +
                `<span>${meta.flag} ${code}</span>` +
-               `<span style="color:#71717A">${value < 0 ? '−' : ''}${meta.symbol}${Math.abs(Math.round(value)).toLocaleString('en-US')}</span>` +
+               `<span style="color:#8A8A93">${value < 0 ? '−' : ''}${meta.symbol}${Math.abs(Math.round(value)).toLocaleString('en-US')}</span>` +
                `</button>`;
     }).join('');
 }
@@ -335,7 +335,7 @@ const ACCT_BTN_STYLE = 'flex: 1; border-radius: 12px; padding: 10px 0; font-size
 function renderAcctActions(account) {
     const el = document.getElementById('acct-actions');
     if (!account.userLinked) {
-        el.innerHTML = '<div style="font-size: 12px; color: #71717A; text-align: center;">Sample account (read-only). Turn off "Show sample data" in Account settings to use only your own accounts.</div>';
+        el.innerHTML = '<div style="font-size: 12px; color: #8A8A93; text-align: center;">Sample account (read-only). Turn off "Show sample data" in Account settings to use only your own accounts.</div>';
         return;
     }
     const updateLabel = isDebt(account) ? 'Update amount' : isValuedByHand(account) ? 'Update value' : 'Update balance';
@@ -349,22 +349,22 @@ function renderAcctActions(account) {
 }
 
 // Shows a small form in the shared pop-up (the same box the Connect flow uses).
+// `title` is plain text (it's escaped here). `saveCall` is fixed code such as 'saveHolding()',
+// never built from data.
 function showAccountForm(title, fieldsHTML, saveCall) {
-    document.getElementById('modal-content-box').innerHTML =
-        '<h3 style="font-size: 16px; font-weight: 700; color: #fff;">' + title + '</h3>' +
+    openModal(
+        '<h3 id="modal-heading" style="font-size: 16px; font-weight: 700; color: #fff;">' + escapeHTML(title) + '</h3>' +
         fieldsHTML +
-        '<p id="acct-form-error" style="display: none; font-size: 12px; color: #FF4D6D; margin-top: -6px;"></p>' +
+        '<p id="acct-form-error" role="alert" style="display: none; font-size: 12px; color: #FF4D6D; margin-top: -6px;"></p>' +
         '<div style="display: flex; gap: 10px;">' +
             '<button onclick="closeModalAndReset()" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;">Cancel</button>' +
             '<button onclick="' + saveCall + '" style="flex: 1; background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; cursor: pointer;">Save</button>' +
-        '</div>';
-    document.getElementById('secure-modal').style.display = 'flex';
-    const first = document.querySelector('#modal-content-box input');
-    if (first) first.focus();
+        '</div>');
 }
 
+// `label` is plain text (it's escaped here).
 function formInputHTML(id, label, value, type) {
-    return '<label style="display: flex; flex-direction: column; gap: 4px; text-align: left; font-size: 12px; color: #A1A1AA;">' + label +
+    return '<label style="display: flex; flex-direction: column; gap: 4px; text-align: left; font-size: 12px; color: #A1A1AA;">' + escapeHTML(label) +
         '<input id="' + id + '" type="' + (type || 'text') + '"' + (type === 'number' ? ' inputmode="decimal" min="0" step="0.01"' : '') +
         ' value="' + escapeHTML(value) + '" style="background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; outline: none;"></label>';
 }
@@ -408,7 +408,7 @@ function openEditAccount() {
             '<select id="acct-form-currency" class="form-select">' +
                 Object.keys(CURRENCY_META).map(code => '<option value="' + code + '"' + (code === account.currency ? ' selected' : '') + '>' + CURRENCY_META[code].flag + ' ' + code + '</option>').join('') +
             '</select></label>'
-        : '<p style="font-size: 12px; color: #71717A; margin-top: -6px;">Currency can\'t be changed, because the history is stored in ' + account.currency + '. To change it, remove the account and add it again.</p>';
+        : '<p style="font-size: 12px; color: #8A8A93; margin-top: -6px;">Currency can\'t be changed, because the history is stored in ' + account.currency + '. To change it, remove the account and add it again.</p>';
     showAccountForm('Edit account',
         formInputHTML('acct-form-name', 'Name', account.name) +
         formInputHTML('acct-form-type', 'Type (e.g. Savings, Checking)', account.type) +

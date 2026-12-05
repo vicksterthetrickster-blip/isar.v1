@@ -26,8 +26,29 @@ function loadLogoCache() {
     try { return JSON.parse(localStorage.getItem(LOGO_CACHE_KEY)) || {}; } catch (e) { return {}; }
 }
 
+// Each finished logo is a few KB of text, and device storage is small (~5 MB, shared with your
+// accounts), so only the most recent LOGO_CACHE_MAX logos are kept. A dropped one is simply made
+// again the next time it's shown.
+const LOGO_CACHE_MAX = 150;
+const LOGO_SAVE_DELAY_MS = 1000;
+let logoSaveTimer = null;
+
+// Adds a logo, dropping the oldest ones past the limit (objects keep the order keys were added).
+function rememberLogo(key, dataUrl) {
+    delete logoCache[key];
+    logoCache[key] = dataUrl;
+    const keys = Object.keys(logoCache);
+    keys.slice(0, Math.max(0, keys.length - LOGO_CACHE_MAX)).forEach(old => { delete logoCache[old]; });
+    saveLogoCache();
+}
+
+// A screen full of new banks finishes many logos at once: they're saved together, once, a
+// moment later, instead of rewriting the whole cache for every single logo.
 function saveLogoCache() {
-    try { localStorage.setItem(LOGO_CACHE_KEY, JSON.stringify(logoCache)); } catch (e) {}
+    clearTimeout(logoSaveTimer);
+    logoSaveTimer = setTimeout(() => {
+        try { localStorage.setItem(LOGO_CACHE_KEY, JSON.stringify(logoCache)); } catch (e) {}
+    }, LOGO_SAVE_DELAY_MS);
 }
 
 // The website of a bank or account: its own `domain`, or the matching bank in topBanks.
@@ -64,7 +85,7 @@ function bankIconHTML(item, size) {
     if (logoKey && !logo) requestLogo(logoKey);
     return '<div class="bank-icon' + (light ? ' light' : '') + '"' + (logoKey ? ' data-logo-key="' + escapeHTML(logoKey) + '"' : '') +
         ' style="width: ' + size + 'px; height: ' + size + 'px; border-radius: ' + Math.round(size * 0.3) + 'px; background: ' + color + '; font-size: ' + Math.round(size * (monogram ? 0.34 : 0.42)) + 'px;">' +
-        (logo ? '<img src="' + logo + '" alt="">' : kind ? kindIconHTML(kind.icon) : letter) +
+        (logo ? '<img src="' + escapeHTML(logo) + '" alt="">' : kind ? kindIconHTML(kind.icon) : letter) +
     '</div>';
 }
 
@@ -76,10 +97,9 @@ function requestLogo(key) {
     makeLogo(direct ? key : 'https://img.logo.dev/' + encodeURIComponent(key) + '?token=' + LOGO_DEV_TOKEN + '&size=128&format=png&fallback=404').then(dataUrl => {
         delete logoPending[key];
         if (!dataUrl) { logoFailed[key] = true; return; }
-        logoCache[key] = dataUrl;
-        saveLogoCache();
+        rememberLogo(key, dataUrl);
         document.querySelectorAll('[data-logo-key="' + CSS.escape(key) + '"]').forEach(el => {
-            el.innerHTML = '<img src="' + dataUrl + '" alt="">';
+            el.innerHTML = '<img src="' + escapeHTML(dataUrl) + '" alt="">';
         });
     });
 }

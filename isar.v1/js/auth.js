@@ -159,7 +159,6 @@ async function resendSignUpCode(email) {
 
 // The demo: a separate, signed-in-like session that always shows the sample data.
 async function startDemo() {
-    await new Promise(resolve => setTimeout(resolve, 300));
     writeSession({ demo: true });
 }
 
@@ -225,20 +224,30 @@ async function signOut() {
     writeSession(null);
 }
 
+// Runs `action` once every script, including main.js's start-up code, has run. The scripts sit
+// at the end of the page and run in order before the browser fires DOMContentLoaded, so after
+// that event start-up is certainly done.
+function afterStartUp(action) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', action, { once: true });
+    else action();
+}
+
 // On start-up: makes sure Supabase agrees about who's signed in, and listens for the links
 // in Isar's emails (confirm your email, reset your password).
 function watchSignIn() {
     if (!SUPABASE_CLIENT) return;
     SUPABASE_CLIENT.auth.onAuthStateChange((event, supabaseSession) => {
         // The password-reset link was opened: ask for the new password.
+        // It waits until start-up has finished (main.js shows the welcome screen first, which would
+        // otherwise replace it).
         if (event === 'PASSWORD_RECOVERY') {
-            setTimeout(showNewPasswordView, 0);
+            afterStartUp(showNewPasswordView);
             return;
         }
         // The confirmation link was opened: you're signed in, so open the app.
         if (event === 'SIGNED_IN' && supabaseSession && !AUTH_SESSION && !OPENED_FROM_RESET_LINK && !signingInHere) {
             writeSession(sessionFromUser(supabaseSession.user));
-            setTimeout(() => location.replace(location.pathname), 0);
+            location.replace(location.pathname);
         }
     });
     if (AUTH_SESSION && !AUTH_SESSION.demo && !OPENED_FROM_RESET_LINK) checkSignIn();

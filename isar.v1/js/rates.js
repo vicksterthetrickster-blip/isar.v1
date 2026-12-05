@@ -183,9 +183,16 @@ function loadRateHistory() {
     try { return JSON.parse(localStorage.getItem(RATE_HISTORY_KEY)) || {}; } catch (e) { return {}; }
 }
 
+// Only the window Isar uses is kept (plus two weeks of slack, so the first days always have an
+// earlier working day to fall back on). Before, every day ever downloaded stayed on the device.
 function saveRateHistory() {
+    const start = new Date();
+    start.setDate(start.getDate() - RATE_HISTORY_DAYS - 14);
+    const oldestKept = localISODate(start);
+    Object.keys(rateHistory).forEach(date => { if (date < oldestKept) delete rateHistory[date]; });
     rateHistoryDates = Object.keys(rateHistory).sort();
-    try { localStorage.setItem(RATE_HISTORY_KEY, JSON.stringify(rateHistory)); } catch (e) {}
+    try { localStorage.setItem(RATE_HISTORY_KEY, JSON.stringify(rateHistory)); }
+    catch (e) { console.warn('Could not save past exchange rates on this device:', e); }
 }
 
 // --- Backup rates ---
@@ -210,6 +217,7 @@ async function refreshRateHistory() {
     const haveAllOlder = rateHistoryDates.length && rateHistoryDates[0] <= localISODate(new Date(start.getTime() + 7 * 864e5));
     const from = haveAllOlder ? rateHistoryDates[rateHistoryDates.length - 1] : localISODate(start);
     const today = localISODate(new Date());
+    if (repairSnapshotRates()) renderGraph();       // with the days already saved on this device
     if (from >= today) return;
     try {
         const response = await fetch('https://api.frankfurter.dev/v1/' + from + '..' + today + '?base=' + BASE_CURRENCY);
@@ -217,6 +225,7 @@ async function refreshRateHistory() {
         const data = await response.json();
         Object.assign(rateHistory, data.rates);
         saveRateHistory();
+        if (repairSnapshotRates()) renderGraph();   // snapshots taken offline get their day's real rates
         refreshAccountTransactions();
         refreshActiveTab();
     } catch (err) {
@@ -275,7 +284,7 @@ function renderCurrencyMenu() {
         const meta = CURRENCY_META[code];
         const value = getPortfolioTotal(code);
         const activeClass = code === activeCurrency ? ' active' : '';
-        return `<button class="dropdown-item${activeClass}" onclick="selectCurrency('${code}')">` +
+        return `<button class="dropdown-item${activeClass}" data-id="${escapeHTML(code)}" onclick="selectCurrency(this.dataset.id)">` +
                `<span>${meta.flag} ${code}</span>` +
                `<span style="color:#71717A">${value < 0 ? '−' : ''}${meta.symbol}${Math.abs(Math.round(value)).toLocaleString('en-US')}</span>` +
                `</button>`;

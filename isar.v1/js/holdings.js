@@ -24,7 +24,7 @@ const HOLDING_KINDS = {
     stock:  { label: 'Share',  plural: 'Shares', color: '#2EC4B6' },
     fund:   { label: 'Fund',   plural: 'Funds',  color: '#A78BFA' },
     crypto: { label: 'Crypto', plural: 'Crypto', color: '#F2A93B' },
-    cash:   { label: 'Cash',   plural: 'Cash',   color: '#71717A' }
+    cash:   { label: 'Cash',   plural: 'Cash',   color: '#8A8A93' }
 };
 
 // Coins you can add by hand: [symbol, name, CoinGecko id].
@@ -70,10 +70,17 @@ function holdingGain(holding) {
 }
 
 // Saved data can be old or edited by hand, so anything incomplete is dropped.
+// Only cash may be below zero: money owed to a broker (margin), which a broker sync sends as a
+// cash line with a negative amount. It counts against the account's total, like a debt.
 function isValidHolding(h) {
     return !!h && typeof h.id === 'string' && typeof h.symbol === 'string' && !!HOLDING_KINDS[h.kind] &&
-        !!CURRENCY_META[h.currency] && Number.isFinite(h.quantity) && h.quantity >= 0 &&
+        !!CURRENCY_META[h.currency] && Number.isFinite(h.quantity) && (h.quantity >= 0 || h.kind === 'cash') &&
         Number.isFinite(h.price) && h.price >= 0;
+}
+
+// True for a holding that's money owed (a negative cash line), not something you own.
+function isOwedHolding(h) {
+    return holdingValue(h) < 0;
 }
 
 // Sets each account's balance to the total of its holdings, at today's prices and exchange rates.
@@ -263,13 +270,15 @@ function renderAccountHoldings(account) {
     // Values in the currency this account is being viewed in, largest first
     const code = acctViewCurrency;
     const rows = account.holdings.map(h => ({ holding: h, value: holdingValueIn(h, code) })).sort((a, b) => b.value - a.value);
-    const total = rows.reduce((sum, r) => sum + r.value, 0);
+    const total = rows.reduce((sum, r) => sum + r.value, 0);           // what the account is worth: owed money counts against it
+    const owned = rows.filter(r => r.value > 0).reduce((sum, r) => sum + r.value, 0);
 
-    // How the account is split between ETFs, shares, crypto...
+    // How what you own is split between ETFs, shares, crypto... Money owed to the broker isn't
+    // part of the split, so the percentages always add up to 100.
     const byKind = Object.keys(HOLDING_KINDS)
-        .map(kind => ({ kind: kind, value: rows.filter(r => r.holding.kind === kind).reduce((sum, r) => sum + r.value, 0) }))
+        .map(kind => ({ kind: kind, value: rows.filter(r => r.holding.kind === kind && r.value > 0).reduce((sum, r) => sum + r.value, 0) }))
         .filter(k => k.value > 0);
-    const share = value => total > 0 ? value / total * 100 : 0;
+    const share = value => owned > 0 && value > 0 ? value / owned * 100 : 0;
 
     el.innerHTML =
         '<div class="holdings-head"><span>Holdings · ' + rows.length + '</span><span>' + formatAmount(total, code, true) + '</span></div>' +
@@ -284,14 +293,16 @@ function renderAccountHoldings(account) {
 
 function holdingRowHTML(holding, value, code, sharePct) {
     const gain = holdingGain(holding);
+    const owed = isOwedHolding(holding);
     const detail = holding.kind === 'cash'
-        ? 'Cash · ' + holding.currency
+        ? (owed ? 'Owed · ' : 'Cash · ') + escapeHTML(holding.currency)
         : formatQuantity(holding.quantity) + ' × ' + formatHoldingPrice(holding.price, holding.currency);
-    return '<button class="holding-row" onclick="openHolding(\'' + holding.id + '\')">' +
+    return '<button class="holding-row" data-id="' + escapeHTML(holding.id) + '" onclick="openHolding(this.dataset.id)">' +
         holdingTileHTML(holding) +
         '<span class="holding-name"><span>' + escapeHTML(holding.name || holding.symbol) + '</span><small>' + detail + '</small></span>' +
         '<span class="holding-value">' + (holding.currency === code ? '' : '≈ ') + formatAmount(value, code, true) +
-            (gain ? '<small class="' + (gain.pct >= 0 ? 'up' : 'down') + '">' + formatGainPct(gain) + '</small>' : '<small>' + sharePct.toFixed(1) + '%</small>') +
+            (gain ? '<small class="' + (gain.pct >= 0 ? 'up' : 'down') + '">' + formatGainPct(gain) + '</small>'
+                : owed ? '<small class="down">owed</small>' : '<small>' + sharePct.toFixed(1) + '%</small>') +
         '</span>' +
     '</button>';
 }
@@ -346,8 +357,8 @@ function openHolding(id) {
             : '') +
         (canEditHoldings(account)
             ? '<div style="display: flex; gap: 8px;">' +
-                '<button class="interactive-btn" onclick="openEditHolding(\'' + holding.id + '\')" style="' + ACCT_BTN_STYLE + 'background: #00FF85; color: #000; border: none;">Edit</button>' +
-                '<button class="interactive-btn" onclick="removeHolding(\'' + holding.id + '\')" style="' + ACCT_BTN_STYLE + 'background: #18181B; color: #FF4D6D; border: 1px solid #27272A;">Remove</button>' +
+                '<button class="interactive-btn" data-id="' + escapeHTML(holding.id) + '" onclick="openEditHolding(this.dataset.id)" style="' + ACCT_BTN_STYLE + 'background: #00FF85; color: #000; border: none;">Edit</button>' +
+                '<button class="interactive-btn" data-id="' + escapeHTML(holding.id) + '" onclick="removeHolding(this.dataset.id)" style="' + ACCT_BTN_STYLE + 'background: #18181B; color: #FF4D6D; border: 1px solid #27272A;">Remove</button>' +
               '</div>'
             : '') +
         (account.userLinked ? '' : '<p class="info-note">Sample holding for the demo.</p>'));

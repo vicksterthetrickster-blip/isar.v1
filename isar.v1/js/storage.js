@@ -1,5 +1,6 @@
 // storage.js — saving and loading (localStorage).
-// Loaded right after data.js, because it applies saved settings and restores linked banks.
+// Nothing here runs on load: main.js calls initStorage() first thing, which applies saved
+// settings and restores your accounts.
 
 // --- Saved data (remembered between sessions) ---
 // Everything the user changes in the app is kept in the browser's localStorage
@@ -34,41 +35,65 @@ function loadSavedData() {
     }
 }
 
-const SAVED = loadSavedData();
+// Filled in by initStorage() on start-up (main.js). Until then it's empty, never missing.
+/** @type {{linkedAccounts: Array<Object>, settings: Object, displayCurrency: ?string, snapshots: Array<any>, setupDone: boolean, lastSummaryDate: ?string}} */
+const SAVED = { linkedAccounts: [],settings: {}, displayCurrency: null, snapshots: [], setupDone: false, lastSummaryDate: null };
 
 // Call after any change that should be remembered. Saves on this device straight away; for real
 // accounts, cloud.js then uploads it to your account a moment later.
+// If the device refuses (its storage is full, or private browsing), you're told once per visit:
+// before, the change was quietly lost on the next reload.
+let storageWarningShown = false;
 function saveData() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(SAVED)); }
-    catch (e) { console.warn('Could not save app data:', e); }
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(SAVED));
+    } catch (e) {
+        console.warn('Could not save app data:', e);
+        warnStorageFailed();
+    }
     noteCloudChange();
 }
 
-Object.assign(USER_SETTINGS, SAVED.settings);
-
-// The signed-in person replaces the sample user. The demo keeps the sample user (unless its
-// name was edited in Personal details) and always shows sample data.
-if (AUTH_SESSION && AUTH_SESSION.name) {
-    Object.assign(USER, { name: AUTH_SESSION.name, email: AUTH_SESSION.email, memberSince: AUTH_SESSION.memberSince || USER.memberSince });
+function warnStorageFailed() {
+    if (storageWarningShown) return;
+    storageWarningShown = true;
+    const online = !!getSession() && !getSession().demo;
+    showNotice('This device couldn\'t save your changes',
+        'Its storage is full or blocked (private browsing does this). ' +
+        (online ? 'Your changes still upload to your Isar account while you\'re online, but ' : '') +
+        'anything not saved will be lost when the app closes. Freeing up space on the device fixes it.');
 }
-if (AUTH_SESSION && AUTH_SESSION.demo) USER_SETTINGS.showSampleData = true;
-else if (SAVED.settings.showSampleData === undefined) USER_SETTINGS.showSampleData = false;   // real users start with only their own accounts
 
-// Banks the user linked in the Connect tab are added after the built-in accounts.
-// Only accounts with a valid balance and a currency the app knows are restored.
-SAVED.linkedAccounts.forEach(a => {
-    if (!a || !a.id || !CURRENCY_META[a.currency] || typeof a.balance !== 'number') return;
-    if (ACCOUNTS.some(x => x.id === a.id)) return;
-    // Extra currencies of a Travel Money card, worked out by maths that was removed on 18 Nov
-    // because it showed wrong balances. They aren't real bank accounts, so they're dropped.
-    if (a.purseOf) return;
-    const account = Object.assign({}, a, { userLinked: true });
-    // Connected before providers were recorded: those were all Enable Banking.
-    if (account.ebUid) { account.provider = 'enablebanking'; account.bankAccountId = account.ebUid; delete account.ebUid; }
-    ACCOUNTS.push(account);
-});
+// Start-up (main.js, before anything else): reads your saved data and applies it: your
+// settings, your name, and your own accounts after the built-in ones.
+function initStorage() {
+    Object.assign(SAVED, loadSavedData());
+    Object.assign(USER_SETTINGS, SAVED.settings);
 
-// "Start fresh": with sample data off, only the user's own accounts are kept.
-if (!USER_SETTINGS.showSampleData) {
-    for (let i = ACCOUNTS.length - 1; i >= 0; i--) if (!ACCOUNTS[i].userLinked) ACCOUNTS.splice(i, 1);
+    // The signed-in person replaces the sample user. The demo keeps the sample user (unless its
+    // name was edited in Personal details) and always shows sample data.
+    if (AUTH_SESSION && AUTH_SESSION.name) {
+        Object.assign(USER, { name: AUTH_SESSION.name, email: AUTH_SESSION.email, memberSince: AUTH_SESSION.memberSince || USER.memberSince });
+    }
+    if (AUTH_SESSION && AUTH_SESSION.demo) USER_SETTINGS.showSampleData = true;
+    else if (SAVED.settings.showSampleData === undefined) USER_SETTINGS.showSampleData = false;   // real users start with only their own accounts
+
+    // Banks the user linked in the Connect tab are added after the built-in accounts.
+    // Only accounts with a valid balance and a currency the app knows are restored.
+    SAVED.linkedAccounts.forEach(a => {
+        if (!a || !a.id || !CURRENCY_META[a.currency] || typeof a.balance !== 'number') return;
+        if (ACCOUNTS.some(x => x.id === a.id)) return;
+        // Extra currencies of a Travel Money card, worked out by maths that was removed on 18 Nov
+        // because it showed wrong balances. They aren't real bank accounts, so they're dropped.
+        if (a.purseOf) return;
+        const account = Object.assign({}, a, { userLinked: true });
+        // Connected before providers were recorded: those were all Enable Banking.
+        if (account.ebUid) { account.provider = 'enablebanking'; account.bankAccountId = account.ebUid; delete account.ebUid; }
+        ACCOUNTS.push(account);
+    });
+
+    // "Start fresh": with sample data off, only the user's own accounts are kept.
+    if (!USER_SETTINGS.showSampleData) {
+        for (let i = ACCOUNTS.length - 1; i >= 0; i--) if (!ACCOUNTS[i].userLinked) ACCOUNTS.splice(i, 1);
+    }
 }

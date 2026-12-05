@@ -19,6 +19,7 @@ function closeAllMenus() {
 }
 
 function initDismissMenus() {
+    initKeyboardAccess();
     document.addEventListener('pointerdown', e => {
         MENU_TRIGGERS.forEach(([menuId, triggerId]) => {
             const menu = document.getElementById(menuId), trigger = document.getElementById(triggerId);
@@ -97,34 +98,73 @@ function initSwipeBack() {
     });
 }
 
+// --- The shared pop-up (#secure-modal) ---
+// One box for forms, notices and confirmations. For screen readers it's a dialog: its heading
+// (id="modal-heading") names it, focus moves into it and goes back to where it was when it
+// closes, Tab stays inside it, and Escape closes it.
+// Notices and confirmations that arrive while it's already open wait their turn (modalQueue),
+// so a background message (e.g. "a bank couldn't update") never wipes out what you're doing.
+const modalQueue = [];
+let modalReturnFocus = null;
+
+function isModalOpen() {
+    return document.getElementById('secure-modal').style.display === 'flex';
+}
+
+// `alert`: true for a question that needs an answer (a confirmation).
+function openModal(html, alert) {
+    const box = document.getElementById('modal-content-box');
+    if (!isModalOpen()) modalReturnFocus = document.activeElement;
+    box.innerHTML = html;
+    box.setAttribute('role', alert ? 'alertdialog' : 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    if (box.querySelector('#modal-heading')) box.setAttribute('aria-labelledby', 'modal-heading');
+    else box.removeAttribute('aria-labelledby');
+    document.getElementById('secure-modal').style.display = 'flex';
+    const first = box.querySelector('input, select, textarea') || box.querySelector('button');
+    if (first) first.focus();
+}
+
+// Closes the pop-up, puts focus back, then shows the next waiting notice (if any).
+function closeModalAndReset() {
+    document.getElementById('secure-modal').style.display = 'none';
+    document.getElementById('modal-content-box').innerHTML = '';
+    pendingConfirm = null;
+    const back = modalReturnFocus;
+    modalReturnFocus = null;
+    if (back && back.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
+    const next = modalQueue.shift();
+    if (next) next();
+}
+
 // --- In-app confirmation pop-up ---
 // Replaces the browser's confirm(), which shows the website address and looks out of place.
 // `onConfirm` runs only if the user taps the confirm button.
 let pendingConfirm = null;
 
 function showConfirmDialog(title, message, confirmLabel, onConfirm) {
-    pendingConfirm = onConfirm;
-    document.getElementById('modal-content-box').innerHTML =
+    if (isModalOpen()) return modalQueue.push(() => showConfirmDialog(title, message, confirmLabel, onConfirm));
+    openModal(
         '<div>' +
-            '<h3 style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
+            '<h3 id="modal-heading" style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
             '<p style="font-size: 13px; color: #A1A1AA; line-height: 1.4;">' + escapeHTML(message) + '</p>' +
         '</div>' +
         '<div style="display: flex; gap: 10px;">' +
             '<button onclick="cancelConfirmDialog()" class="interactive-btn" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; font-weight: 600;">Cancel</button>' +
             '<button onclick="acceptConfirmDialog()" class="interactive-btn" style="flex: 1; background: #FF4D6D; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700;">' + escapeHTML(confirmLabel) + '</button>' +
-        '</div>';
-    document.getElementById('secure-modal').style.display = 'flex';
+        '</div>', true);
+    pendingConfirm = onConfirm;
 }
 
-// A message with a single OK button.
+// A message with a single OK button. Waits if another pop-up is open.
 function showNotice(title, message) {
-    document.getElementById('modal-content-box').innerHTML =
+    if (isModalOpen()) return modalQueue.push(() => showNotice(title, message));
+    openModal(
         '<div>' +
-            '<h3 style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
+            '<h3 id="modal-heading" style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
             '<p style="font-size: 13px; color: #A1A1AA; line-height: 1.4;">' + escapeHTML(message) + '</p>' +
         '</div>' +
-        '<button onclick="closeModalAndReset()" class="interactive-btn" style="background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; width: 100%;">OK</button>';
-    document.getElementById('secure-modal').style.display = 'flex';
+        '<button onclick="closeModalAndReset()" class="interactive-btn" style="background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; width: 100%;">OK</button>');
 }
 
 function cancelConfirmDialog() {
@@ -144,11 +184,62 @@ function acceptConfirmDialog() {
 const TOAST_MS = 3200;
 let toastTimer = null;
 
+// The toast is a polite live region (index.html), so screen readers read it out. The text goes
+// in AFTER it's visible: a reader ignores changes to something that's hidden.
 function showToast(message) {
     const toast = document.getElementById('toast');
-    toast.innerText = message;
     toast.hidden = false;
+    toast.innerText = message;
     restartAnimation(toast, 'show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toast.hidden = true; }, TOAST_MS);
+}
+
+// --- Keyboard and screen-reader access ---
+// Rows that act like buttons but are <div>s (role="button" tabindex="0") and settings switches
+// (role="switch") work with Enter and Space, like a real button. Escape closes the top-most
+// thing: a pop-up, the sign-out question, a menu, then a slide-over screen. Tab stays inside an
+// open pop-up. One listener for the whole app, so new rows only need the role and tabindex.
+const SCREENS_TOP_FIRST = ['info-screen', 'profile-screen', 'account-screen', 'bank-screen', 'perf-screen'];
+
+function openDialogBox() {
+    if (isModalOpen()) return document.getElementById('modal-content-box');
+    const signout = document.getElementById('signout-dialog');
+    return signout && signout.style.display === 'flex' ? signout : null;
+}
+
+function handleEscape() {
+    if (isModalOpen()) return pendingConfirm ? cancelConfirmDialog() : closeModalAndReset();
+    if (openDialogBox()) return closeSignOutDialog();
+    if (document.querySelector('.dropdown-menu.open')) return closeAllMenus();
+    const results = document.getElementById('bank-results');
+    if (results && results.style.display === 'block') return closeAllMenus();
+    const top = SCREENS_TOP_FIRST.find(id => document.getElementById(id).classList.contains('open'));
+    if (top) SCREEN_CLOSERS[top]();
+}
+
+// Keeps Tab and Shift+Tab cycling through the open pop-up's buttons and fields.
+function keepFocusInside(box, e) {
+    const items = [...box.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')].filter(el => !el.disabled && el.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (!box.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
+function initKeyboardAccess() {
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') return handleEscape();
+        if (e.key === 'Tab') {
+            const box = openDialogBox();
+            if (box) keepFocusInside(box, e);
+            return;
+        }
+        const el = e.target;
+        if ((e.key === 'Enter' || e.key === ' ') && el.matches && el.matches('[role="button"], [role="switch"]') && el.tagName !== 'BUTTON') {
+            e.preventDefault();         // Space would otherwise scroll the page
+            el.click();
+        }
+    });
 }

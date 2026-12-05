@@ -8,15 +8,15 @@
 // The connection is saved AS THE PERSON THEMSELVES: the database's "own rows only" rules make
 // it impossible to file this under anyone else's account. No master key exists.
 
-import { requireUser, saveRowAsUser, readRowsAsUser, updateRowAsUser, checkState } from './_server.js';
+import { requireUser, saveRowAsUser, readRowsAsUser, updateRowAsUser, checkState, publicMessage } from './_server.js';
 import { getProvider } from './_providers.js';
 
 export default async function handler(request, response) {
     response.setHeader('Cache-Control', 'no-store');
     if (request.method !== 'POST') return response.status(405).json({ ok: false, error: 'POST only' });
 
-    const user = await requireUser(request);
-    if (!user) return response.status(401).json({ ok: false, error: 'Sign in to Isar first.' });
+    const user = await requireUser(request, response);
+    if (!user) return;
 
     const code = String((request.body && request.body.code) || '');
     if (!code) return response.status(400).json({ ok: false, error: 'Missing the code from the bank.' });
@@ -59,6 +59,7 @@ export default async function handler(request, response) {
             accounts: result.accounts.map(a => ({ name: a.name, currency: a.currency }))
         });
     } catch (error) {
-        response.status(error.code === 'owner_only' ? 403 : 502).json({ ok: false, error: error.message });
+        response.status(error.code === 'owner_only' ? 403 : 502)
+            .json({ ok: false, error: publicMessage(error, 'Couldn\'t finish connecting the bank. Please connect again.', 'bank-complete') });
     }
 }

@@ -283,7 +283,7 @@ function renderAccountTransactions(account) {
 
     document.getElementById('acct-tx-filters').innerHTML = TX_FILTERS.map(pair => {
         const active = pair[0] === acctTxFilter;
-        return '<button class="interactive-btn tx-filter' + (active ? ' active' : '') + '" onclick="setAcctTxFilter(\'' + pair[0] + '\')">' + pair[1] + '</button>';
+        return '<button class="interactive-btn tx-filter' + (active ? ' active' : '') + '" data-id="' + escapeHTML(pair[0]) + '" aria-pressed="' + active + '" onclick="setAcctTxFilter(this.dataset.id)">' + pair[1] + '</button>';
     }).join('');
 
     const shown = all.filter(t => acctTxFilter === 'all' || (!t.opening && (acctTxFilter === 'in' ? t.amount > 0 : t.amount < 0)));
@@ -294,7 +294,7 @@ function renderAccountTransactions(account) {
         lastDate = t.date;
         const moneyInRow = t.amount >= 0;
         return heading +
-            '<div class="tx-row" data-id="' + escapeHTML(t.id) + '" onclick="openTransaction(this.dataset.id)">' +
+            '<div class="tx-row" role="button" tabindex="0" data-id="' + escapeHTML(t.id) + '" onclick="openTransaction(this.dataset.id)">' +
                 '<span class="tx-icon ' + (moneyInRow ? 'in' : 'out') + '">' + (moneyInRow ? '↓' : '↑') + '</span>' +
                 '<span class="tx-name">' + escapeHTML(t.description) +
                     '<small>' + (t.time ? formatTransactionTime(t.time) + ' · ' : '') + escapeHTML(t.category || '') + '</small>' +
