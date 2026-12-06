@@ -51,3 +51,23 @@ test('the safe data-id pattern passes', () => {
     const run = lintWith('function plantedSafe(a) { return \'<div data-id="\' + escapeHTML(a.id) + \'" onclick="openAccount(this.dataset.id)">\'; }');
     assert.ok(!run.stdout.includes(RULE), run.stdout);
 });
+
+// isar/no-foreign-let-write: a file may only change another file's top-level `let` through a
+// function in that file (data & privacy once set cloud.js's cloudReady directly; see cloud.js).
+const FOREIGN = 'isar/no-foreign-let-write';
+
+test('the real browser code never writes another file\'s variables', () => {
+    const run = lintWith(null);
+    assert.ok(!run.stdout.includes(FOREIGN), run.stdout);
+});
+
+test('setting cloud.js\'s cloudReady from another file fails the lint', () => {
+    const run = lintWith('function plantedResume() { cloudReady = true; }');
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stdout, /accounts\.js:\d+:\d+\s+error .*cloudReady.*isar\/no-foreign-let-write/);
+});
+
+test('the shared screen variables in state.js may still be set anywhere', () => {
+    const run = lintWith('function plantedPick(code) { activeCurrency = code; }');
+    assert.ok(!run.stdout.includes(FOREIGN), run.stdout);
+});

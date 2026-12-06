@@ -32,5 +32,15 @@ export default [
             globals: { ...globals.node }
         },
         rules: SHARED_RULES
+    },
+    {
+        // The service worker: a classic worker script. APP_VERSION comes from js/version.js (importScripts).
+        files: ['isar.v1/sw.js'],
+        languageOptions: {
+            ecmaVersion: 'latest',
+            sourceType: 'script',
+            globals: { ...globals.serviceworker, APP_VERSION: 'readonly' }
+        },
+        rules: SHARED_RULES
     }
 ];

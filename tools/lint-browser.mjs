@@ -135,9 +135,38 @@ for (const [file, text] of Object.entries(sources)) {
     }
 }
 
+// --- Writes to another file's variables (isar/no-foreign-let-write) ---
+// A top-level `let` belongs to the file that declares it. Another file assigning it (e.g.
+// dataprivacy.js setting cloud.js's `cloudReady = true`) skips that file's own rules about when
+// the value may change, which is how a failed delete once switched uploads back on. Call a
+// function in the owning file instead. state.js is the exception: it holds the screen's shared
+// variables precisely so the other files can set them.
+const SHARED_STATE_FILES = ['isar.v1/js/state.js'];
+const letOwner = {};
+for (const [file, text] of Object.entries(sources)) {
+    for (const m of text.matchAll(/^let\s+([A-Za-z_$][\w$]*)/gm)) letOwner[m[1]] = file;
+}
+const foreignWrites = [];
+for (const [file, text] of Object.entries(sources)) {
+    text.split('\n').forEach((line, index) => {
+        if (/^\s*(\/\/|\*)/.test(line)) return;
+        const code = line.replace(/\/\/.*$/, '');
+        for (const [name, owner] of Object.entries(letOwner)) {
+            if (owner === file || SHARED_STATE_FILES.includes(owner) || !code.includes(name)) continue;
+            const write = new RegExp('(?<![\\w$.])(?:(?:\\+\\+|--)' + name + '(?![\\w$])|' + name + '(?![\\w$])\\s*(?:[-+*/%&|^]?=(?!=)|\\+\\+|--))');
+            const declared = new RegExp('\\b(?:let|const|var)\\s+' + name + '(?![\\w$])');
+            const m = code.match(write);
+            if (m && !declared.test(code)) {
+                foreignWrites.push({ file, line: index + 1, column: m.index + 1, severity: 2, ruleId: 'isar/no-foreign-let-write',
+                    message: '\'' + name + '\' belongs to ' + owner + '. Change it through a function in that file, not directly.' });
+            }
+        }
+    });
+}
+
 // --- 4. Report at the original file and line ---
 const problems = messages.map(m => ({ ...originalPlace(m.line || 1, m.column || 1), severity: m.fatal ? 2 : m.severity, message: m.message, ruleId: m.ruleId || 'parse' }))
-    .concat(deadWarnings, handlerProblems)
+    .concat(deadWarnings, handlerProblems, foreignWrites)
     .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
 
 for (const p of problems) {

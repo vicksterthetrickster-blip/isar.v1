@@ -44,7 +44,9 @@ const SAVED = { linkedAccounts: [],settings: {}, displayCurrency: null, snapshot
 // If the device refuses (its storage is full, or private browsing), you're told once per visit:
 // before, the change was quietly lost on the next reload.
 let storageWarningShown = false;
+let savedDataVersion = 0;               // goes up on every save; history.js uses it to know its memo is old
 function saveData() {
+    savedDataVersion++;
     try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(SAVED));
     } catch (e) {

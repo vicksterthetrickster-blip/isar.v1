@@ -226,15 +226,15 @@ function getFxCost(transaction, account) {
 
 // --- The Transactions card on the account screen ---
 function formatTransactionAmount(amount, currency) {
-    return (amount >= 0 ? '+' : '−') + CURRENCY_META[currency].symbol + formatMoney(Math.abs(amount));
+    return formatCurrency(amount, currency, { sign: 'always' });
 }
 
 function formatRate(rate) {
-    return Number(rate.toPrecision(5)).toLocaleString('en-US', { maximumFractionDigits: 8 });
+    return formatQuantity(Number(rate.toPrecision(5)));
 }
 
 function formatOriginalAmount(original) {
-    return CURRENCY_META[original.currency].symbol + formatMoney(Math.abs(original.amount)) + ' ' + original.currency;
+    return formatAmount(Math.abs(original.amount), original.currency);
 }
 
 function transactionDayLabel(date) {
@@ -262,7 +262,6 @@ function renderAccountTransactions(account) {
     const recent = counted.filter(t => t.date >= localISODate(since));
     const moneyIn = recent.filter(t => t.amount > 0).reduce((sum, t) => sum + inView(t), 0);
     const moneyOut = recent.filter(t => t.amount < 0).reduce((sum, t) => sum + inView(t), 0);
-    const symbol = CURRENCY_META[code].symbol;
     const approx = converted ? '≈ ' : '';
     // Assets and debts have value updates rather than transactions, so no money in/out totals
     const updatesOnly = isValuedByHand(account);
@@ -270,8 +269,8 @@ function renderAccountTransactions(account) {
     document.getElementById('acct-tx-filters').hidden = updatesOnly;
     if (updatesOnly) acctTxFilter = 'all';
     document.getElementById('acct-tx-title').innerText = (updatesOnly ? 'Value history · ' : 'Transactions · ') + code;
-    document.getElementById('acct-tx-in').innerText = approx + symbol + formatMoney(moneyIn);
-    document.getElementById('acct-tx-out').innerText = approx + symbol + formatMoney(Math.abs(moneyOut));
+    document.getElementById('acct-tx-in').innerText = approx + formatCurrency(moneyIn, code);
+    document.getElementById('acct-tx-out').innerText = approx + formatCurrency(Math.abs(moneyOut), code);
 
     // Total hidden exchange cost over the same 30 days
     const hidden = recent.reduce((sum, t) => {
@@ -279,7 +278,7 @@ function renderAccountTransactions(account) {
         return fx && fx.significant ? sum + convertTransactionAmount(fx.cost, account, code, t.date) : sum;
     }, 0);
     document.getElementById('acct-tx-hidden').hidden = !hidden;
-    document.getElementById('acct-tx-hidden-value').innerText = '≈ ' + symbol + formatMoney(hidden);
+    document.getElementById('acct-tx-hidden-value').innerText = '≈ ' + formatCurrency(hidden, code);
 
     document.getElementById('acct-tx-filters').innerHTML = TX_FILTERS.map(pair => {
         const active = pair[0] === acctTxFilter;
@@ -298,7 +297,7 @@ function renderAccountTransactions(account) {
                 '<span class="tx-icon ' + (moneyInRow ? 'in' : 'out') + '">' + (moneyInRow ? '↓' : '↑') + '</span>' +
                 '<span class="tx-name">' + escapeHTML(t.description) +
                     '<small>' + (t.time ? formatTransactionTime(t.time) + ' · ' : '') + escapeHTML(t.category || '') + '</small>' +
-                    (t.original ? '<small>Spent ' + formatOriginalAmount(t.original) + '</small>' : '') +
+                    (t.original ? '<small class="amount">Spent ' + formatOriginalAmount(t.original) + '</small>' : '') +
                 '</span>' +
                 '<span class="tx-amount' + (moneyInRow ? ' in' : '') + '">' + approx + formatTransactionAmount(inView(t), code) + '</span>' +
                 '<span class="tx-chevron">›</span>' +
@@ -315,27 +314,27 @@ function renderAccountTransactions(account) {
 }
 
 // --- One transaction, opened by tapping it ---
-function infoRowHTML(label, value) {
-    return '<div class="settings-row" style="cursor: default;"><span class="row-label">' + label + '</span><span class="row-value" style="text-align: right;">' + escapeHTML(value) + '</span></div>';
+// `amount`: true when the value is money, so "Hide balances" masks it.
+function infoRowHTML(label, value, amount) {
+    return '<div class="settings-row" style="cursor: default;"><span class="row-label">' + label + '</span><span class="row-value' + (amount ? ' amount' : '') + '" style="text-align: right;">' + escapeHTML(value) + '</span></div>';
 }
 
 function fxCostHTML(transaction, account) {
     const fx = getFxCost(transaction, account);
     if (!fx) return '';
-    const symbol = CURRENCY_META[account.currency].symbol;
     const from = transaction.original.currency, to = account.currency;
     const spent = formatOriginalAmount(transaction.original);
     if (fx.unknown) return '<p class="info-note">We don\'t have the exchange rate for this date yet, so the hidden cost can\'t be worked out.</p>';
 
     return '<div><div class="section-label">Foreign currency</div><div class="settings-group">' +
-            infoRowHTML('Spent', spent) +
+            infoRowHTML('Spent', spent, true) +
             infoRowHTML('Your bank\'s rate', '1 ' + from + ' = ' + formatRate(fx.bankRate) + ' ' + to) +
             infoRowHTML('Real rate', '1 ' + from + ' = ' + formatRate(fx.realRate) + ' ' + to) +
         '</div></div>' +
         '<div class="fx-card' + (fx.significant ? '' : ' fair') + '">' +
             '<small>' + (fx.significant ? 'Hidden exchange cost' : 'Hidden exchange cost: none found') + '</small>' +
-            (fx.significant ? '<strong>≈ ' + symbol + formatMoney(fx.cost) + '</strong><span>' + fx.pct.toFixed(1) + '% worse than the real rate, even if your bank calls it fee-free.</span>' : '<span>Your bank\'s rate was about the same as the real rate.</span>') +
-            '<p>' + spent + ' at the real rate is ' + symbol + formatMoney(fx.fair) + '. Your bank charged ' + symbol + formatMoney(Math.abs(transaction.amount)) + '.</p>' +
+            (fx.significant ? '<strong>≈ ' + formatCurrency(fx.cost, account.currency) + '</strong><span>' + formatPercent(fx.pct) + ' worse than the real rate, even if your bank calls it fee-free.</span>' : '<span>Your bank\'s rate was about the same as the real rate.</span>') +
+            '<p>' + spent + ' at the real rate is ' + formatCurrency(fx.fair, account.currency) + '. Your bank charged ' + formatCurrency(Math.abs(transaction.amount), account.currency) + '.</p>' +
         '</div>' +
         '<p class="info-note">An estimate. The real rate is the European Central Bank\'s rate for ' + formatRateDate(fx.rateDate) + ', and rates move during the day.</p>';
 }
@@ -348,7 +347,7 @@ function openTransaction(id, accountId, back) {
     const moneyIn = transaction.amount >= 0;
     const [year] = transaction.date.split('-');
     const code = (!accountId && acctViewCurrency) || account.currency;
-    const convertedRow = code === account.currency ? '' : infoRowHTML('In ' + code, '≈ ' + formatTransactionAmount(convertTransactionAmount(transaction.amount, account, code, transaction.date), code));
+    const convertedRow = code === account.currency ? '' : infoRowHTML('In ' + code, '≈ ' + formatTransactionAmount(convertTransactionAmount(transaction.amount, account, code, transaction.date), code), true);
     openInfoScreen('Transaction',
         '<div class="tx-hero">' +
             '<span class="tx-icon ' + (moneyIn ? 'in' : 'out') + '">' + (moneyIn ? '↓' : '↑') + '</span>' +

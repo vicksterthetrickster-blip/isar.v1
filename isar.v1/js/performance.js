@@ -83,13 +83,12 @@ function renderPerfTimeframes() {
 
 // Summary card: shows the window's start/end by default, or a scrubbed point mid-drag.
 function renderPerfSummary(points, clipped) {
-    const meta = CURRENCY_META[activeCurrency];
     const asOf = document.getElementById('perf-asof');
     const total = document.getElementById('perf-total');
     const change = document.getElementById('perf-change');
     if (points.length < 2) {
         asOf.innerText = '';
-        total.innerText = points.length ? meta.symbol + formatMoney(points[0].value) : '—';
+        total.innerText = points.length ? formatCurrency(points[0].value, activeCurrency) : '—';
         change.innerText = 'Not enough history in this window yet';
         change.style.color = '#8A8A93';
         return;
@@ -99,32 +98,30 @@ function renderPerfSummary(points, clipped) {
     const up = last.lfl >= first.lfl;
     asOf.innerText = graphTitle(activeTimeframe, activeTimeframe, clipped, points).replace(activeTimeframe + ' (', '').replace(')', '') || ('As of ' + formatGraphDate(last.t, true));
     asOf.innerText = 'As of ' + formatGraphDate(last.t, true) + (clipped ? ' · since ' + formatGraphDate(first.t, false) : '');
-    total.innerText = meta.symbol + formatMoney(last.value);
+    total.innerText = formatCurrency(last.value, activeCurrency);
     change.style.color = up ? '#00FF85' : '#FF4D6D';
     const pct = percentChange(first.lfl, last.lfl);
-    const amount = (up ? '+' : '−') + meta.symbol + formatMoney(Math.abs(last.lfl - first.lfl)) + ' ' + activeCurrency;
+    const amount = formatAmount(last.lfl - first.lfl, activeCurrency, false, undefined, 'always');
     // No % when the window starts at 0 (nothing to measure against); the amount is still right.
-    change.innerText = (pct === null ? amount : (up ? '↑ +' : '↓ −') + Math.abs(pct).toFixed(1) + '% (' + amount + ')') + ' over ' + activeTimeframe.toLowerCase();
+    change.innerText = (pct === null ? amount : (up ? '↑ ' : '↓ ') + formatPercent(pct, { sign: 'always' }) + ' (' + amount + ')') + ' over ' + activeTimeframe.toLowerCase();
 }
 
 // While dragging: show the value/date under the finger instead of the window summary.
 function renderPerfScrub(points, idx) {
-    const meta = CURRENCY_META[activeCurrency];
     const p = points[idx];
     const first = points[0];
     const up = p.lfl >= first.lfl;
     document.getElementById('perf-asof').innerText = formatGraphDate(p.t, true);
-    document.getElementById('perf-total').innerText = meta.symbol + formatMoney(p.value);
+    document.getElementById('perf-total').innerText = formatCurrency(p.value, activeCurrency);
     const change = document.getElementById('perf-change');
     change.style.color = up ? '#00FF85' : '#FF4D6D';
     const pct = percentChange(first.lfl, p.lfl);
     change.innerText = pct === null
-        ? (up ? '+' : '−') + meta.symbol + formatMoney(Math.abs(p.lfl - first.lfl)) + ' since ' + formatGraphDate(first.t, false)
-        : (up ? '↑ +' : '↓ −') + Math.abs(pct).toFixed(1) + '% since ' + formatGraphDate(first.t, false);
+        ? formatCurrency(p.lfl - first.lfl, activeCurrency, { sign: 'always' }) + ' since ' + formatGraphDate(first.t, false)
+        : (up ? '↑ ' : '↓ ') + formatPercent(pct, { sign: 'always' }) + ' since ' + formatGraphDate(first.t, false);
 }
 
 function renderPerfStats(points) {
-    const meta = CURRENCY_META[activeCurrency];
     // Stats use the like-for-like totals, so a newly linked bank isn't counted as a gain.
     const base = points.map(p => ({ t: p.t, value: p.lfl }));
     const steps = computeStepStats(base);
@@ -145,31 +142,30 @@ function renderPerfStats(points) {
         return;
     }
 
-    bestV.innerText = (steps.best.pct >= 0 ? '+' : '') + steps.best.pct.toFixed(1) + '%';
-    bestS.innerText = (steps.best.amount >= 0 ? '+' : '−') + meta.symbol + formatMoney(Math.abs(steps.best.amount)) + ' · ' + formatGraphDate(steps.best.t, true);
-    worstV.innerText = steps.worst.pct.toFixed(1) + '%';
-    worstS.innerText = (steps.worst.amount >= 0 ? '+' : '−') + meta.symbol + formatMoney(Math.abs(steps.worst.amount)) + ' · ' + formatGraphDate(steps.worst.t, true);
-    volV.innerText = '±' + steps.volatilityPct.toFixed(1) + '%';
+    bestV.innerText = formatPercent(steps.best.pct, { sign: 'always' });
+    bestS.innerText = formatCurrency(steps.best.amount, activeCurrency, { sign: 'always' }) + ' · ' + formatGraphDate(steps.best.t, true);
+    worstV.innerText = formatPercent(steps.worst.pct);
+    worstS.innerText = formatCurrency(steps.worst.amount, activeCurrency, { sign: 'always' }) + ' · ' + formatGraphDate(steps.worst.t, true);
+    volV.innerText = '±' + formatPercent(steps.volatilityPct);
     udV.innerText = steps.up + ' / ' + steps.down;
     udS.innerText = steps.flat ? steps.flat + ' unchanged' : 'across ' + (steps.up + steps.down + steps.flat) + ' snapshots';
 
     const ddV = document.getElementById('perf-drawdown-value'), ddS = document.getElementById('perf-drawdown-sub');
     if (drawdown) {
-        ddV.innerText = drawdown.pct.toFixed(1) + '%';
+        ddV.innerText = formatPercent(drawdown.pct);
         ddV.style.color = '#FF4D6D';
         ddS.innerText = formatGraphDate(drawdown.peak.t, true) + ' → ' + formatGraphDate(drawdown.trough.t, true);
     } else {
-        ddV.innerText = '0.0%';
+        ddV.innerText = formatPercent(0);
         ddV.style.color = '';
         ddS.innerText = 'No decline in this window';
     }
 
-    annV.innerText = annualized === null ? '—' : (annualized >= 0 ? '+' : '') + annualized.toFixed(1) + '%';
+    annV.innerText = formatPercent(annualized, { sign: 'always' });
     annV.style.color = annualized === null ? '' : (annualized >= 0 ? '#00FF85' : '#FF4D6D');
 }
 
 function perfMoverRowHTML(m) {
-    const meta = CURRENCY_META[activeCurrency];
     const up = m.delta >= 0;
     return '<div class="settings-row" style="cursor: pointer;" role="button" tabindex="0" data-id="' + escapeHTML(m.account.id) + '" onclick="closePerformance(); openAccount(this.dataset.id)">' +
         '<span class="row-label">' +
@@ -177,8 +173,8 @@ function perfMoverRowHTML(m) {
             escapeHTML(m.account.name) +
         '</span>' +
         '<span style="text-align: right;">' +
-            '<div style="color: ' + (up ? '#00FF85' : '#FF4D6D') + ';">' + (up ? '+' : '−') + meta.symbol + formatMoney(Math.abs(m.delta)) + '</div>' +
-            '<div class="row-value">' + (m.pct === null ? '—' : (up ? '+' : '') + m.pct.toFixed(1) + '%') + '</div>' +
+            '<div class="amount" style="color: ' + (up ? '#00FF85' : '#FF4D6D') + ';">' + formatCurrency(m.delta, activeCurrency, { sign: 'always' }) + '</div>' +
+            '<div class="row-value">' + formatPercent(m.pct, { sign: 'always' }) + '</div>' +
         '</span>' +
     '</div>';
 }
@@ -288,9 +284,8 @@ function showPerfHover(clientX) {
     const dot = document.getElementById('perf-dot');
     dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('opacity', '1');
 
-    const meta = CURRENCY_META[activeCurrency];
     document.getElementById('perf-tooltip-date').innerText = formatGraphDate(p.t, true);
-    document.getElementById('perf-tooltip-value').innerText = meta.symbol + formatMoney(p.value);
+    document.getElementById('perf-tooltip-value').innerText = formatCurrency(p.value, activeCurrency);
     document.getElementById('perf-tooltip').style.opacity = '1';
     positionPerfTooltip(x, y);
 

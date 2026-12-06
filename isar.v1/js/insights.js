@@ -3,10 +3,16 @@
 // It only reads getAccountTransactions(), so it works on real bank data without changes.
 
 const LEAK_PERIODS = [['week', 7], ['30 days', 30], ['60 days', 60], ['90 days', 90], ['6 months', 182], ['year', 365], ['2 years', 730]];
-const RECURRING_LOOKBACK_DAYS = 100;    // only recent payments count, so cancelled ones drop off
-const RECURRING_MIN_TIMES = 3;          // seen this many times...
-const RECURRING_GAP_DAYS = [25, 35];    // ...about a month apart...
-const RECURRING_AMOUNT_RANGE = 0.15;    // ...for roughly the same amount (within 15%)
+// Regular payments: the same payee, for roughly the same amount (within 15%), at a steady gap.
+// Each rhythm looks back only so far, so a cancelled subscription drops off the list; `times` is
+// how often it must have been paid inside that window, and `perYear` turns one payment into a year.
+const RECURRING_PATTERNS = [
+    { name: 'weekly', gap: [6, 8], times: 3, lookback: 45, perYear: 52 },
+    { name: 'monthly', gap: [25, 35], times: 3, lookback: 100, perYear: 12 },
+    { name: 'yearly', gap: [350, 380], times: 2, lookback: 400, perYear: 1 }
+];
+const RECURRING_LOOKBACK_DAYS = Math.max(...RECURRING_PATTERNS.map(p => p.lookback));
+const RECURRING_AMOUNT_RANGE = 0.15;
 
 function daysBetween(a, b) {
     return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
@@ -77,27 +83,58 @@ function getLeakBars(days, items) {
     return bars;
 }
 
-// Payments that repeat about monthly for about the same amount, like subscriptions and bills.
-function getRecurringPayments() {
+// The payee in a transaction description, so one merchant's payments group together even when
+// the bank adds a date, a card number or a reference to each one: "NETFLIX.COM 4829 SYDNEY
+// 12/03" and "Netflix.com 5531 Sydney 12/04" both become "netflix.com sydney".
+// Lower case, any word containing a digit dropped, punctuation around words trimmed.
+function cleanMerchantName(description) {
+    return String(description || '').toLowerCase()
+        .split(/\s+/)
+        .filter(word => word && !/\d/.test(word))
+        .map(word => word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''))
+        .filter(Boolean)
+        .join(' ');
+}
+
+// The rhythm a list of payments (oldest first) keeps, or null: every gap fits one pattern, the
+// newest is recent enough, and there are enough of them inside its window.
+function recurringPattern(list, today) {
+    return RECURRING_PATTERNS.find(pattern => {
+        const recent = list.filter(t => daysBetween(t.date, today) <= pattern.lookback);
+        if (recent.length < pattern.times) return false;
+        return recent.every((t, i) => {
+            if (!i) return true;
+            const gap = daysBetween(recent[i - 1].date, t.date);
+            return gap >= pattern.gap[0] && gap <= pattern.gap[1];
+        });
+    }) || null;
+}
+
+// Payments that repeat weekly, monthly or yearly for about the same amount, like subscriptions,
+// bills and insurance. Shown with the newest payment's description, and what they cost a year.
+function getRecurringPayments(today) {
+    const day = today || localISODate(new Date());
     const found = [];
-    const start = dateDaysAgo(RECURRING_LOOKBACK_DAYS);
+    const start = shiftISODate(day, -RECURRING_LOOKBACK_DAYS);
     ACCOUNTS.filter(hasTransactions).forEach(account => {
         const groups = {};
-        getAccountTransactions(account).filter(t => t.date >= start && t.amount < 0 && !t.opening && !t.original).forEach(t => {
-            (groups[t.description] = groups[t.description] || []).push(t);
+        getAccountTransactions(account).filter(t => t.date >= start && t.date <= day && t.amount < 0 && !t.opening && !t.original).forEach(t => {
+            const merchant = cleanMerchantName(t.description);
+            if (merchant) (groups[merchant] = groups[merchant] || []).push(t);
         });
-        Object.keys(groups).forEach(description => {
-            const list = groups[description].slice().sort((a, b) => a.date.localeCompare(b.date));
-            if (list.length < RECURRING_MIN_TIMES) return;
+        Object.keys(groups).forEach(merchant => {
+            const all = groups[merchant].slice().sort((a, b) => a.date.localeCompare(b.date));
+            const pattern = recurringPattern(all, day);
+            if (!pattern) return;
+            const list = all.filter(t => daysBetween(t.date, day) <= pattern.lookback);
             const amounts = list.map(t => Math.abs(t.amount));
             const average = amounts.reduce((sum, n) => sum + n, 0) / amounts.length;
-            const monthly = list.every((t, i) => {
-                if (!i) return true;
-                const gap = daysBetween(list[i - 1].date, t.date);
-                return gap >= RECURRING_GAP_DAYS[0] && gap <= RECURRING_GAP_DAYS[1];
+            if (!amounts.every(n => Math.abs(n - average) <= average * RECURRING_AMOUNT_RANGE)) return;
+            const newest = list[list.length - 1];
+            found.push({
+                description: newest.description, category: newest.category, account: account, every: pattern.name,
+                yearly: convertFromBase(convertToBase(average, account.currency), activeCurrency) * pattern.perYear
             });
-            if (!monthly || !amounts.every(n => Math.abs(n - average) <= average * RECURRING_AMOUNT_RANGE)) return;
-            found.push({ description: description, category: list[0].category, account: account, yearly: convertFromBase(convertToBase(average, account.currency), activeCurrency) * 12 });
         });
     });
     return found.sort((a, b) => b.yearly - a.yearly);
@@ -107,21 +144,20 @@ function getRecurringPayments() {
 function renderInsightsTab() {
     const report = getLeakReport(leakDays);
     const recurring = getRecurringPayments();
-    const symbol = CURRENCY_META[activeCurrency].symbol;
     const anyData = ACCOUNTS.some(hasTransactions);
 
     document.getElementById('leak-empty').hidden = anyData;
     document.getElementById('leak-summary').hidden = !anyData;
     document.getElementById('leak-chevron').hidden = !anyData;
-    document.getElementById('leak-total').innerText = (report.total ? '≈ ' : '') + symbol + formatMoney(report.total);
+    document.getElementById('leak-total').innerText = (report.total ? '≈ ' : '') + formatCurrency(report.total, activeCurrency);
     document.getElementById('leak-label').innerText = 'Lost to hidden exchange costs, ' + leakPeriodLabel();
 
     document.getElementById('recurring-card').hidden = !recurring.length;
-    document.getElementById('recurring-total').innerText = symbol + Math.round(recurring.reduce((sum, r) => sum + r.yearly, 0)).toLocaleString('en-US') + ' a year';
+    document.getElementById('recurring-total').innerText = formatCurrency(recurring.reduce((sum, r) => sum + r.yearly, 0), activeCurrency, { whole: true }) + ' a year';
     document.getElementById('recurring-list').innerHTML = recurring.map(r =>
         '<div class="tx-row" role="button" tabindex="0" data-id="' + escapeHTML(r.account.id) + '" onclick="openAccount(this.dataset.id)">' +
-            '<span class="tx-name">' + escapeHTML(r.description) + '<small>' + escapeHTML(r.category || '') + ' · ' + escapeHTML(r.account.name) + '</small></span>' +
-            '<span class="tx-amount">' + symbol + Math.round(r.yearly).toLocaleString('en-US') + '<small class="per-year">a year</small></span>' +
+            '<span class="tx-name">' + escapeHTML(r.description) + '<small>' + capitalise(r.every) + (r.category ? ' · ' + escapeHTML(r.category) : '') + ' · ' + escapeHTML(r.account.name) + '</small></span>' +
+            '<span class="tx-amount">' + formatCurrency(r.yearly, activeCurrency, { whole: true }) + '<small class="per-year">a year</small></span>' +
         '</div>'
     ).join('');
 
@@ -143,10 +179,10 @@ function toggleLeakMenu() {
 
 // --- The Leak Finder page: period, chart, banks and the transactions themselves ---
 function leakChartHTML(bars) {
-    const symbol = CURRENCY_META[activeCurrency].symbol;
     const highest = Math.max(...bars.map(b => b.cost), 0);
     const selected = bars[leakSelectedBar];
-    const summary = bars.filter(b => b.cost).map(b => b.label + ' ' + symbol + formatMoney(b.cost)).join(', ');
+    const summary = amountsHidden() ? 'amounts hidden'
+        : bars.filter(b => b.cost).map(b => b.label + ' ' + formatCurrency(b.cost, activeCurrency)).join(', ');
     return '<div class="leak-chart" role="img" aria-label="' + escapeHTML('Hidden exchange costs over time: ' + summary) + '">' +
         bars.map((bar, i) =>
             '<button class="leak-bar' + (leakSelectedBar === i ? ' selected' : '') + '" title="' + escapeHTML(bar.label) + '" aria-label="' + escapeHTML(bar.label) + '" aria-pressed="' + (leakSelectedBar === i) + '" data-index="' + i + '" onclick="selectLeakBar(Number(this.dataset.index))">' +
@@ -156,19 +192,19 @@ function leakChartHTML(bars) {
     '</div>' +
     '<div class="leak-axis"><span>' + bars[0].short + '</span><span>' + bars[bars.length - 1].short + '</span></div>' +
     '<div class="leak-bar-value">' + (selected
-        ? selected.label + ': ' + (selected.cost ? '≈ ' + symbol + formatMoney(selected.cost) : 'nothing lost')
+        ? selected.label + ': ' + (selected.cost ? '≈ ' + formatCurrency(selected.cost, activeCurrency) : 'nothing lost')
         : 'Tap a bar to see its amount') + '</div>';
 }
 
-function leakTransactionHTML(item, symbol) {
+function leakTransactionHTML(item) {
     const t = item.transaction;
     return '<div class="leak-tx" role="button" tabindex="0" data-id="' + escapeHTML(t.id) + '" data-account="' + escapeHTML(item.account.id) + '" onclick="openLeakTransaction(this.dataset.id, this.dataset.account)">' +
         bankIconHTML(item.account, 32) +
         '<span class="tx-name">' + escapeHTML(t.description) +
             '<small>' + formatRateDate(t.date) + ' · ' + escapeHTML(item.account.name) + '</small>' +
-            '<small>Spent ' + formatOriginalAmount(t.original) + ', charged ' + formatAmount(Math.abs(t.amount), item.account.currency) + '</small>' +
+            '<small class="amount">Spent ' + formatOriginalAmount(t.original) + ', charged ' + formatAmount(Math.abs(t.amount), item.account.currency) + '</small>' +
         '</span>' +
-        '<span class="leak-cost">≈ ' + symbol + formatMoney(item.cost) + '<small>' + item.fx.pct.toFixed(1) + '%</small></span>' +
+        '<span class="leak-cost">≈ ' + formatCurrency(item.cost, activeCurrency) + '<small>' + formatPercent(item.fx.pct) + '</small></span>' +
         '<span class="tx-chevron">›</span>' +
     '</div>';
 }
@@ -176,8 +212,7 @@ function leakTransactionHTML(item, symbol) {
 function openLeakPage() {
     if (!ACCOUNTS.some(hasTransactions)) return;
     const report = getLeakReport(leakDays);
-    const symbol = CURRENCY_META[activeCurrency].symbol;
-    const money = value => symbol + formatMoney(value);
+    const money = value => formatCurrency(value, activeCurrency);
     if (!report.accounts.some(e => e.account.id === leakListAccount)) leakListAccount = null;
     const items = report.items.filter(i => !leakListAccount || i.account.id === leakListAccount);
 
@@ -185,11 +220,11 @@ function openLeakPage() {
         '<button class="dropdown-item' + (p[1] === leakDays ? ' active' : '') + '" data-days="' + p[1] + '" onclick="setLeakDays(Number(this.dataset.days))">' + capitalise(leakPeriodLabel(p[1])) + '</button>'
     ).join('');
     const yearly = !report.total ? 'None found in this period.' : leakDays === 365 ? ''
-        : 'That\'s about ' + symbol + Math.round(report.total * 365 / leakDays).toLocaleString('en-US') + ' a year at this rate.';
+        : 'That\'s about ' + formatCurrency(report.total * 365 / leakDays, activeCurrency, { whole: true }) + ' a year at this rate.';
     const banks = report.accounts.map(entry =>
         '<div class="account-row insight-row' + (entry.account.id === leakListAccount ? ' selected' : '') + '" role="button" tabindex="0" aria-pressed="' + (entry.account.id === leakListAccount) + '" data-id="' + escapeHTML(entry.account.id) + '" onclick="toggleLeakAccount(this.dataset.id)">' +
             bankIconHTML(entry.account, 36) +
-            '<span class="tx-name">' + escapeHTML(entry.account.name) + '<small>' + entry.avgMarkup.toFixed(1) + '% worse than the real rate</small></span>' +
+            '<span class="tx-name">' + escapeHTML(entry.account.name) + '<small>' + formatPercent(entry.avgMarkup) + ' worse than the real rate</small></span>' +
             '<span class="tx-amount">≈ ' + money(entry.total) + '</span>' +
         '</div>'
     ).join('');
@@ -202,13 +237,13 @@ function openLeakPage() {
             '</div>' +
             '<div id="leak-menu" class="dropdown-menu">' + periods + '</div>' +
             '<div class="leak-total">' + (report.total ? '≈ ' : '') + money(report.total) + '</div>' +
-            '<div style="font-size: 14px; color: #fff;">' + yearly + '</div>' +
+            '<div class="amount" style="font-size: 0.875rem; color: #fff;">' + yearly + '</div>' +
             leakChartHTML(getLeakBars(leakDays, report.items)) +
         '</div>' +
         (banks ? '<div><div class="section-label">By bank</div>' + banks + '</div>' : '') +
         (items.length
             ? '<div><div class="section-label">' + items.length + (items.length === 1 ? ' transaction' : ' transactions') + '</div>' +
-              '<div class="settings-group">' + items.map(item => leakTransactionHTML(item, symbol)).join('') + '</div></div>' +
+              '<div class="settings-group">' + items.map(item => leakTransactionHTML(item)).join('') + '</div></div>' +
               '<p class="info-note">Estimates, compared with the European Central Bank\'s rate for each day.</p>'
             : ''));
 }

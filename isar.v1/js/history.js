@@ -65,7 +65,36 @@ function percentChange(from, to) {
 // worked out from a bank's transactions, bankconnect.js) become points too.
 // Every record is valued at ITS OWN day's exchange rates: a snapshot's saved rates, filled in
 // from the saved rate history (rates.js) for any it lacks. Today's rate is only the last resort.
+//
+// The result is kept (historyMemo) until something it's built from changes, because the home tab,
+// Performance, Insights and the daily summary all ask for it, several times per redraw, and each
+// time it walks every day of history for every account. See historyFingerprint below.
+let historyMemo = null;                     // { key, records, timed }
+
+// Everything getHistoryRecords reads, boiled down to one string: today's date, the sample-data
+// switch, every save (savedDataVersion: snapshots, balances and history edits all save), which
+// days of past rates are on this device, today's rates, and each account's balance and history
+// length. Cheap next to the work it saves. If any of it changes, the memo is rebuilt.
+function historyFingerprint() {
+    const parts = [localISODate(new Date()), USER_SETTINGS.showSampleData ? 1 : 0, savedDataVersion, SAVED.snapshots.length,
+        rateHistoryDates.length, rateHistoryDates[0] || '', rateHistoryDates[rateHistoryDates.length - 1] || ''];
+    for (const code in EXCHANGE_RATES) parts.push(EXCHANGE_RATES[code]);
+    ACCOUNTS.forEach(a => {
+        const history = Array.isArray(a.history) ? a.history : [];
+        const last = history[history.length - 1];
+        parts.push(a.id, a.currency, a.balance, a.userLinked ? 1 : 0, a.historySource || '', a.addedDate || '', history.length,
+            last ? last.date + '=' + last.balance : '');
+    });
+    return parts.join('|');
+}
+
 function getHistoryRecords() {
+    const key = historyFingerprint();
+    if (!historyMemo || historyMemo.key !== key) historyMemo = { key: key, records: buildHistoryRecords(), timed: null };
+    return historyMemo.records;
+}
+
+function buildHistoryRecords() {
     const byDate = {};
     if (USER_SETTINGS.showSampleData && typeof HISTORY !== 'undefined') HISTORY.forEach(r => { byDate[r.date] = r; });
     SAVED.snapshots.forEach(r => { byDate[r.date] = r; });
@@ -93,10 +122,14 @@ function getHistoryRecords() {
 // The raw history records that fall inside a timeframe, oldest first.
 // `clipped` is true when the timeframe reaches back further than the data does.
 function getRecordsInWindow(label) {
-    const records = getHistoryRecords()
-        .map(r => Object.assign({ t: Date.parse(r.date + 'T00:00:00Z') }, r))
-        .filter(r => !isNaN(r.t))
-        .sort((a, b) => a.t - b.t);
+    const all = getHistoryRecords();
+    if (!historyMemo.timed) {
+        historyMemo.timed = all
+            .map(r => Object.assign({ t: Date.parse(r.date + 'T00:00:00Z') }, r))
+            .filter(r => !isNaN(r.t))
+            .sort((a, b) => a.t - b.t);
+    }
+    const records = historyMemo.timed;
     if (!records.length) return { records: [], clipped: false };
     const months = TIMEFRAMES[label];
     if (months === null) return { records, clipped: false };

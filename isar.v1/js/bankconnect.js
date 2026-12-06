@@ -51,7 +51,41 @@ function guessBankCountry() {
 }
 
 let bankConnectCountry = guessBankCountry();
-let bankSyncRunning = false;
+let bankSyncRunning = null;      // the read in progress, if any; a second caller waits for the same one
+// Coming back to the app re-reads your banks, but not if that happened in the last 5 minutes:
+// every read is a request to Isar's server and the bank. The 5-minute timer (main.js) and
+// pull-to-refresh on Home still read them whenever they run. Starting a bank connection always
+// allows the next read, so a bank you just approved shows up straight away.
+const BANK_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+let lastBankSyncAt = 0;             // when the server last answered a bank read (ms)
+let bankConnectStartedAt = 0;       // when this visit last sent you off to approve a bank (ms)
+
+function bankSyncDue(lastSyncAt, connectStartedAt, now) {
+    return connectStartedAt > lastSyncAt || now - lastSyncAt >= BANK_SYNC_COOLDOWN_MS;
+}
+
+function syncConnectedBanksIfDue() {
+    if (bankSyncDue(lastBankSyncAt, bankConnectStartedAt, Date.now())) syncConnectedBanks();
+}
+
+// Back in the app (main.js): "Updated 2h ago" is drawn again straight away, so it's right even
+// when no read is due yet or you're offline; then the banks are read if one is due.
+function appReturned() {
+    renderAccountRows();
+    renderBalanceFreshness();
+    syncConnectedBanksIfDue();
+}
+
+// A balance's read time (balanceAt) changes on every read. It's kept in memory each time, but
+// only counts as a change worth saving (and uploading) when the saved one is this old, so an
+// unchanged balance doesn't re-upload your data every 5 minutes.
+const BALANCE_AT_SAVE_MS = 6 * 60 * 60 * 1000;
+
+function noteBalanceRead(account, now) {
+    const due = !(typeof account.balanceAt === 'number' && now - account.balanceAt < BALANCE_AT_SAVE_MS);
+    account.balanceAt = now;
+    return due;
+}
 const bankListCache = {};          // country -> the request for its bank list (fetched once per visit)
 let searchBankList = null;         // the real banks the Add tab and setup searches look through
 
@@ -97,11 +131,18 @@ async function fetchWithTimeout(path, options) {
 async function readServerReply(reply) {
     const data = await reply.json().catch(() => null);
     if (reply.ok && data && data.ok) return data;
-    if (data && typeof data.error === 'string' && data.error) throw new Error(data.error);
-    if (reply.status === 401) throw new Error('Sign in to Isar first.');
-    if (reply.status === 503) throw new Error('Couldn\'t check your sign-in. Try again shortly.');     // not "signed out": that's 401
-    if (reply.ok) throw new Error('Isar\'s server sent an answer it couldn\'t read. Try again later.');
-    throw new Error('Isar\'s server had a problem (' + reply.status + '). Try again later.');
+    const error = new Error(serverReplyMessage(reply, data));
+    error.status = reply.status;                       // lets a caller tell "nothing happened" from a part-done job
+    if (data && typeof data.code === 'string') error.code = data.code;
+    throw error;
+}
+
+function serverReplyMessage(reply, data) {
+    if (data && typeof data.error === 'string' && data.error) return data.error;
+    if (reply.status === 401) return 'Sign in to Isar first.';
+    if (reply.status === 503) return 'Couldn\'t check your sign-in. Try again shortly.';     // not "signed out": that's 401
+    if (reply.ok) return 'Isar\'s server sent an answer it couldn\'t read. Try again later.';
+    return 'Isar\'s server had a problem (' + reply.status + '). Try again later.';
 }
 
 async function callServer(path, options = {}) {
@@ -226,6 +267,7 @@ function startBankConnect(index) {
 async function connectToBank(bank) {
     if (!bank) return;
     showToast('Opening ' + bank.name + '…');
+    bankConnectStartedAt = Date.now();
     try {
         const data = await callServer('/api/bank-connect', { method: 'POST', body: { provider: bank.provider, name: bank.name, country: bank.country, bankId: bank.bankId } });
         // Leaving for a bank counts as finishing setup, so it doesn't start over on your return.
@@ -498,55 +540,60 @@ function shiftISODate(iso, days) {
 let bankSyncProblems = [];              // the latest sync's problems, also listed in "Connect a bank"
 const bankProblemsShown = new Set();    // shown in a pop-up once per visit, not every 5 minutes
 
-async function syncConnectedBanks() {
-    if (bankSyncRunning || !getSession() || getSession().demo) return;
-    bankSyncRunning = true;
+// One read at a time. Asking while one runs gives back that same read, so whoever asked (pull to
+// refresh, the refresh button) can wait for it to finish, instead of being told "done" at once.
+function syncConnectedBanks() {
+    if (bankSyncRunning) return bankSyncRunning;
+    if (!getSession() || getSession().demo) return Promise.resolve();
+    bankSyncRunning = readConnectedBanks().finally(() => { bankSyncRunning = null; });
+    return bankSyncRunning;
+}
+
+async function readConnectedBanks() {
+    // Wait for the online comparison (cloud.js), or the accounts added here could be replaced.
+    if (!(await cloudSettled())) return;
+
+    let data;
     try {
-        // Wait for the online comparison (cloud.js), or the accounts added here could be replaced.
-        if (!(await cloudSettled())) return;
-
-        let data;
-        try {
-            data = await callServer('/api/bank-sync');
-        } catch (e) {
-            // No internet: try again later, quietly. Anything else is a real problem: show it.
-            if (e instanceof TypeError || !navigator.onLine) return;
-            reportBankProblems(['Couldn\'t update your banks: ' + e.message]);
-            return;
-        }
-
-        let changed = false;
-        let needsReconnect = false;
-        const problems = [];
-
-        data.accounts.forEach(incoming => {
-            // Each account on its own: one bad account can't stop the others from showing.
-            try {
-                const problem = applyIncomingAccount(incoming);
-                if (problem === 'consent_expired') needsReconnect = true;
-                else if (problem === 'changed') changed = true;
-                else if (problem) problems.push(problem);
-            } catch (e) {
-                problems.push(bankAccountLabel(incoming) + ': ' + e.message);
-            }
-        });
-        if (removeAccountsNoLongerListed(data.accounts)) changed = true;
-
-        // Brokers (SnapTrade) have holdings instead: an investment's value moves with prices,
-        // so its past can't be worked out from payments.
-        for (const account of ACCOUNTS.filter(a => a.bankAccountId && a.group !== 'investments')) {
-            const fetchedBefore = account.txFetchedAt;
-            if (await syncBankTransactions(account)) changed = true;
-            if (rebuildHistoryFromTransactions(account, account.txFetchedAt !== fetchedBefore)) changed = true;
-            problems.push(...bankTransactionProblems(account));
-        }
-
-        if (changed) { saveLinkedAccounts(); refreshAfterAccountChange(); refreshAccountTransactions(); }
-        if (needsReconnect) showToast('A bank needs approving again. Reconnect it in the Add tab (Australian banks: in the BankSync app).');
-        reportBankProblems(problems);
-    } finally {
-        bankSyncRunning = false;
+        data = await callServer('/api/bank-sync');
+    } catch (e) {
+        // No internet: try again later, quietly. Anything else is a real problem: show it.
+        if (e instanceof TypeError || !navigator.onLine) return;
+        reportBankProblems(['Couldn\'t update your banks: ' + e.message]);
+        return;
     }
+
+    lastBankSyncAt = Date.now();
+    let changed = false;
+    let needsReconnect = false;
+    const problems = [];
+
+    data.accounts.forEach(incoming => {
+        // Each account on its own: one bad account can't stop the others from showing.
+        try {
+            const problem = applyIncomingAccount(incoming);
+            if (problem === 'consent_expired') needsReconnect = true;
+            else if (problem === 'changed') changed = true;
+            else if (problem) problems.push(problem);
+        } catch (e) {
+            problems.push(bankAccountLabel(incoming) + ': ' + e.message);
+        }
+    });
+    if (removeAccountsNoLongerListed(data.accounts)) changed = true;
+
+    // Brokers (SnapTrade) have holdings instead: an investment's value moves with prices,
+    // so its past can't be worked out from payments.
+    for (const account of ACCOUNTS.filter(a => a.bankAccountId && a.group !== 'investments')) {
+        const fetchedBefore = account.txFetchedAt;
+        if (await syncBankTransactions(account)) changed = true;
+        if (rebuildHistoryFromTransactions(account, account.txFetchedAt !== fetchedBefore)) changed = true;
+        problems.push(...bankTransactionProblems(account));
+    }
+
+    if (changed) { saveLinkedAccounts(); refreshAfterAccountChange(); refreshAccountTransactions(); }
+    else { renderAccountRows(); renderBalanceFreshness(); }     // "Updated just now" even when nothing changed
+    if (needsReconnect) showToast('A bank needs approving again. Reconnect it in the Add tab (Australian banks: in the BankSync app).');
+    reportBankProblems(problems);
 }
 
 // What went wrong reading one account's transactions, in words, for the bank problems list.
@@ -609,6 +656,7 @@ function applyIncomingAccount(incoming) {
             recordBalanceToday(existing);       // keeps its history, same as a typed update
             changed = true;
         }
+        if (noteBalanceRead(existing, Date.now())) changed = true;
         return changed ? 'changed' : null;
     }
 
@@ -686,6 +734,7 @@ function applyIncomingInvestment(incoming) {
         recordBalanceToday(account);
         changed = true;
     }
+    if (noteBalanceRead(account, Date.now())) changed = true;
     // A problem is shown, but the account is still updated with what could be read, so save it.
     if (problem) { if (changed) { saveLinkedAccounts(); refreshAfterAccountChange(); } return problem; }
     return changed ? 'changed' : null;
@@ -711,7 +760,7 @@ async function showBankRawData(connectionId) {
             (broker
                 ? 'Isar reads each position\'s <strong>symbol</strong>, <strong>units</strong>, <strong>price</strong> and <strong>currency</strong> (isarRawPositions), cash (isarRawBalances), and <strong>net_value</strong> when there are no positions.</p>'
                 : 'Isar reads <strong>balance</strong> and <strong>currency</strong>, and a list of currencies if a card has one.</p>') +
-            '<pre style="white-space: pre-wrap; word-break: break-all; font-size: 11px; color: #D4D4D8; background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; user-select: text; -webkit-user-select: text;">' +
+            '<pre style="white-space: pre-wrap; word-break: break-all; font-size: 0.75rem; color: #D4D4D8; background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; user-select: text; -webkit-user-select: text;">' +
                 escapeHTML(JSON.stringify(data.accounts, null, 2)) + '</pre>';
     } catch (e) {
         document.getElementById('info-content').innerHTML = '<p class="info-note">' + escapeHTML(e.message) + '</p>';

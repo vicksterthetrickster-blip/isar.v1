@@ -13,3 +13,14 @@
 Thumbs.db
 node_modules/
 .vercel
+.kilo/skills/jupyter-notebook/LICENSE
+.kilo/skills/jupyter-notebook/SKILL.md
+.kilo/skills/jupyter-notebook/assets/experiment-template.ipynb
+.kilo/skills/jupyter-notebook/assets/tutorial-template.ipynb
+.kilo/skills/jupyter-notebook/references/experiment-patterns.md
+.kilo/skills/jupyter-notebook/references/manual-editing.md
+.kilo/skills/jupyter-notebook/references/notebook-structure.md
+.kilo/skills/jupyter-notebook/references/quality-checklist.md
+.kilo/skills/jupyter-notebook/references/tutorial-patterns.md
+.kilo/skills/jupyter-notebook/scripts/new_notebook.py
+.claude/constible/reports/2026-12-05-third-review.md

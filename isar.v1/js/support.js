@@ -42,12 +42,12 @@ function openPrivacy() {
             'BankSync connects Australian banks and sends back accounts, balances and transactions. SnapTrade connects brokers and crypto exchanges and sends back accounts, balances and holdings. Today these two are only switched on for Isar\'s owner, for testing. ' +
             'Each provider also handles your data under its own privacy policy.') +
         infoSectionHTML('Not financial advice', 'Figures are for tracking only and may be wrong. Exchange rates are daily reference rates, not the rates your bank gives you. Nothing in Isar is a recommendation to buy, sell or do anything with your money.') +
-        infoSectionHTML('Deleting your data', '"Clear saved data" on the Add tab deletes your accounts, history and settings from your Isar account, on every device. Signing out removes the copy from this device. Deleting your whole account, and downloading a copy of your data, are still to come.'));
+        infoSectionHTML('Your data, your choice', 'Account, then Data & privacy: "Download my data" saves a copy of everything Isar keeps for you as a JSON file. "Clear saved data" deletes your accounts, history and settings from your Isar account, on every device, and keeps your sign-in. "Delete my account" deletes your sign-in and all your data, including your bank connections, for good; Isar also asks European banks (through Enable Banking) to close their read-only access, which most do straight away. Signing out removes the copy from this device.'));
 }
 
 function openAbout() {
     const rows = [
-        ['Version', '1.0.0'],
+        ['Version', APP_VERSION],
         ['Exchange rates', 'European Central Bank, via Frankfurter'],
         ['Currencies', String(CURRENCIES.length)],
         ['Banks and platforms', String(topBanks.length)],

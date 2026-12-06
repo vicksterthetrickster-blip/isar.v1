@@ -6,6 +6,8 @@
 //   2. It reaches providers only through _providers.js, never by importing a
 //      _provider-*.js file directly. _providers.js is where the owner-only gate is applied, so a
 //      direct import would skip it.
+//   3. The Supabase service-role key (a master key that ignores the "own rows only" rules) is
+//      named in ONE server file only, SERVICE_KEY_FILE, and never in the browser code.
 //
 // Run: node tools/check-api-auth.mjs
 
@@ -20,6 +22,17 @@ export const PUBLIC_ENDPOINTS = {
     'banks.js': 'The public bank list for a country. Owner-only providers inside it still call requireUser.',
     'status.js': 'The health check. It only reads who is calling (findUser) to decide what to show.'
 };
+
+// The only file allowed to read the service-role key, and what it may do with it.
+export const SERVICE_KEY_FILE = 'delete-account.js';
+const SERVICE_KEY = /SUPABASE_SERVICE_ROLE_KEY|service_role/;
+
+// `files`: { 'api/x.js': text, 'js/y.js': text, 'index.html': text }
+export function serviceKeyProblems(files) {
+    return Object.keys(files)
+        .filter(name => name !== 'api/' + SERVICE_KEY_FILE && SERVICE_KEY.test(files[name]))
+        .map(name => name + ': names the Supabase service-role key. Only api/' + SERVICE_KEY_FILE + ' may use it, and never the browser code.');
+}
 
 export function problemsIn(file, text) {
     const problems = [];
@@ -36,6 +49,12 @@ export function problemsIn(file, text) {
 function main() {
     const endpoints = readdirSync(API).filter(f => f.endsWith('.js') && !f.startsWith('_'));
     const problems = endpoints.flatMap(file => problemsIn(file, readFileSync(join(API, file), 'utf8')));
+    const APP = join(API, '..');
+    const everyFile = {};
+    readdirSync(API).filter(f => f.endsWith('.js')).forEach(f => { everyFile['api/' + f] = readFileSync(join(API, f), 'utf8'); });
+    readdirSync(join(APP, 'js')).filter(f => f.endsWith('.js')).forEach(f => { everyFile['js/' + f] = readFileSync(join(APP, 'js', f), 'utf8'); });
+    ['index.html', 'sw.js'].forEach(f => { try { everyFile[f] = readFileSync(join(APP, f), 'utf8'); } catch (e) { /* not there */ } });
+    problems.push(...serviceKeyProblems(everyFile));
     for (const listed of Object.keys(PUBLIC_ENDPOINTS)) {
         if (!endpoints.includes(listed)) problems.push(listed + ': is on the PUBLIC list but no longer exists. Remove it from the list.');
     }

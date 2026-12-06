@@ -102,7 +102,8 @@ const USER = {
 // Default preferences on the Account screen (saved changes are applied in storage.js).
 // showSampleData: true shows the made-up demo accounts and history; false shows only
 // the user's own accounts ("start fresh").
-const USER_SETTINGS = { notifications: true, showSampleData: true };   // faceIdLock returns with the App Store version
+// hideBalances: every amount shows as •••• (for using Isar in public); the eye on the net worth card.
+const USER_SETTINGS = { notifications: true, showSampleData: true, hideBalances: false };   // faceIdLock returns with the App Store version
 
 // --- Portfolio valuation and currency conversion ---
 

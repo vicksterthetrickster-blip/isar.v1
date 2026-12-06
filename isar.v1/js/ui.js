@@ -98,6 +98,66 @@ function initSwipeBack() {
     });
 }
 
+// --- Pull to refresh (Home) ---
+// Pulling the Home tab down from the very top reads your banks again (skipping the 5-minute
+// pause, since you asked), with fresh exchange rates and prices. Pulled far enough, it refreshes
+// when you let go; otherwise it springs back. The spinner stays until everything has answered.
+const PULL_TRIGGER_PX = 64;
+const PULL_MAX_PX = 96;
+
+let pullRefresh = null;          // the refresh in progress, if any
+
+function refreshHome() {
+    if (pullRefresh) return pullRefresh;
+    pullRefresh = Promise.allSettled([syncConnectedBanks(), fetchLiveRates(false), refreshHoldingPrices()])
+        .then(() => { pullRefresh = null; renderBalanceFreshness(); });
+    return pullRefresh;
+}
+
+// The same refresh from a button on the net worth card, for a mouse or keyboard (pulling down
+// needs a touch screen). It spins until everything has answered.
+function refreshFromButton() {
+    const button = document.getElementById('refresh-btn');
+    if (button) { button.classList.add('spinning'); button.setAttribute('aria-busy', 'true'); }
+    return refreshHome().then(() => {
+        if (button) { button.classList.remove('spinning'); button.removeAttribute('aria-busy'); }
+    });
+}
+
+function initPullToRefresh() {
+    const content = document.querySelector('.phone-frame > .content');
+    const indicator = document.getElementById('pull-indicator');
+    let startY = null, pull = 0;
+    const show = px => {
+        indicator.style.height = px + 'px';
+        indicator.classList.toggle('ready', px >= PULL_TRIGGER_PX);
+    };
+    content.addEventListener('touchstart', e => {
+        if (pullRefresh || e.touches.length !== 1 || content.scrollTop > 0 || !isTabActive('accounts')) return;
+        startY = e.touches[0].clientY;
+        pull = 0;
+        indicator.classList.add('pulling');
+    }, { passive: true });
+    content.addEventListener('touchmove', e => {
+        if (startY === null) return;
+        const dy = e.touches[0].clientY - startY;
+        if (dy <= 0 || content.scrollTop > 0) { startY = null; indicator.classList.remove('pulling'); return show(0); }
+        pull = Math.min(PULL_MAX_PX, dy * 0.5);         // half the finger's distance: it feels heavy, like iOS
+        show(pull);
+    }, { passive: true });
+    const finish = () => {
+        if (startY === null) return;
+        startY = null;
+        indicator.classList.remove('pulling');
+        if (pull < PULL_TRIGGER_PX) return show(0);
+        indicator.classList.add('refreshing');
+        show(40);
+        refreshHome().then(() => { indicator.classList.remove('refreshing'); show(0); });
+    };
+    content.addEventListener('touchend', finish);
+    content.addEventListener('touchcancel', finish);
+}
+
 // --- The shared pop-up (#secure-modal) ---
 // One box for forms, notices and confirmations. For screen readers it's a dialog: its heading
 // (id="modal-heading") names it, focus moves into it and goes back to where it was when it
@@ -142,16 +202,21 @@ function closeModalAndReset() {
 // `onConfirm` runs only if the user taps the confirm button.
 let pendingConfirm = null;
 
+// For pop-ups built in other files (dataprivacy.js): sets what the confirm button runs.
+function setPendingConfirm(onConfirm) {
+    pendingConfirm = onConfirm;
+}
+
 function showConfirmDialog(title, message, confirmLabel, onConfirm) {
     if (isModalOpen()) return modalQueue.push(() => showConfirmDialog(title, message, confirmLabel, onConfirm));
     openModal(
         '<div>' +
-            '<h3 id="modal-heading" style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
-            '<p style="font-size: 13px; color: #A1A1AA; line-height: 1.4;">' + escapeHTML(message) + '</p>' +
+            '<h3 id="modal-heading" style="font-size: 1rem; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
+            '<p style="font-size: 0.8125rem; color: #A1A1AA; line-height: 1.4;">' + escapeHTML(message) + '</p>' +
         '</div>' +
         '<div style="display: flex; gap: 10px;">' +
-            '<button onclick="cancelConfirmDialog()" class="interactive-btn" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; font-weight: 600;">Cancel</button>' +
-            '<button onclick="acceptConfirmDialog()" class="interactive-btn" style="flex: 1; background: #FF4D6D; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700;">' + escapeHTML(confirmLabel) + '</button>' +
+            '<button onclick="cancelConfirmDialog()" class="interactive-btn" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 0.875rem; font-weight: 600;">Cancel</button>' +
+            '<button onclick="acceptConfirmDialog()" class="interactive-btn" style="flex: 1; background: #FF4D6D; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 0.875rem; font-weight: 700;">' + escapeHTML(confirmLabel) + '</button>' +
         '</div>', true);
     pendingConfirm = onConfirm;
 }
@@ -161,10 +226,10 @@ function showNotice(title, message) {
     if (isModalOpen()) return modalQueue.push(() => showNotice(title, message));
     openModal(
         '<div>' +
-            '<h3 id="modal-heading" style="font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
-            '<p style="font-size: 13px; color: #A1A1AA; line-height: 1.4;">' + escapeHTML(message) + '</p>' +
+            '<h3 id="modal-heading" style="font-size: 1rem; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
+            '<p style="font-size: 0.8125rem; color: #A1A1AA; line-height: 1.4;">' + escapeHTML(message) + '</p>' +
         '</div>' +
-        '<button onclick="closeModalAndReset()" class="interactive-btn" style="background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; width: 100%;">OK</button>');
+        '<button onclick="closeModalAndReset()" class="interactive-btn" style="background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 0.875rem; font-weight: 700; width: 100%;">OK</button>');
 }
 
 function cancelConfirmDialog() {

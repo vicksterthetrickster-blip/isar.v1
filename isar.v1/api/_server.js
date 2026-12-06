@@ -7,6 +7,7 @@
 //   appUrl()                            the app's own address, for the bank to send people back to
 //   saveRowAsUser() / readRowsAsUser()  the database, AS that person (no master key exists)
 //   updateRowAsUser()                   changes one of that person's own rows
+//   deleteRowsAsUser()                  deletes all of that person's own rows in a table
 //   makeState() / checkState()          the signed ticket that travels to the bank and back
 
 import { createHmac, createHash, randomBytes, timingSafeEqual } from 'crypto';
@@ -155,6 +156,30 @@ export async function updateRowAsUser(request, table, id, fields) {
     const rows = JSON.parse(text);
     if (!rows.length) throw new Error('Database refused the change: that connection isn\'t yours.');
     return rows[0];
+}
+
+// Deletes ALL of the person's own rows in a table (for "Delete my account"). The database's
+// "own rows only" rule decides what's deleted; the user_id filter only says the same thing again.
+// A delete the rules don't allow isn't an error to the database: it just deletes nothing. So the
+// table is read again, as the person, and must come back empty; otherwise this throws, and the
+// caller must not go on to delete the sign-in (the rows would be left without an owner to ask).
+// Returns how many rows were deleted.
+export async function deleteRowsAsUser(request, table, userId) {
+    const mine = SUPABASE_URL + '/rest/v1/' + table + '?user_id=eq.' + encodeURIComponent(userId) + '&select=user_id';
+    const reply = await fetch(mine, {
+        method: 'DELETE',
+        headers: { ...userHeaders(request), Prefer: 'return=representation' }
+    });
+    const text = await reply.text();
+    if (!reply.ok) throw new Error('Database refused the delete: ' + text.slice(0, 200));
+    const deleted = text ? JSON.parse(text).length : 0;
+
+    const check = await fetch(mine, { headers: userHeaders(request) });
+    const left = await check.text();
+    if (!check.ok) throw new Error('Database refused the check after the delete: ' + left.slice(0, 200));
+    const remaining = JSON.parse(left).length;
+    if (remaining) throw new Error(table + ': ' + remaining + ' row(s) still there after the delete. Is the "delete own rows" policy missing?');
+    return deleted;
 }
 
 export async function readRowsAsUser(request, table, columns) {

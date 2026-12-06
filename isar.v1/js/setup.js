@@ -78,7 +78,7 @@ function refreshSetup() {
     const added = ACCOUNTS.filter(a => a.userLinked);
     document.getElementById('setup-added').innerHTML = added.map(a =>
         '<div class="setup-item added">' + bankIconHTML(a, 32) +
-            '<span class="setup-item-name">' + escapeHTML(a.name) + '<small>' + formatAccountBalance(a) + '</small></span>' +
+            '<span class="setup-item-name">' + escapeHTML(a.name) + '<small class="amount">' + formatAccountBalance(a) + '</small></span>' +
             '<span class="setup-tick">✓</span>' +
         '</div>'
     ).join('');
@@ -113,13 +113,12 @@ function renderSetupBanks() {
 // --- Step 3: done ---
 function renderSetupDone() {
     const count = ACCOUNTS.filter(a => a.userLinked).length;
-    const meta = CURRENCY_META[activeCurrency];
     document.getElementById('setup-summary').innerText = count
         ? 'Your net worth across ' + count + (count === 1 ? ' account' : ' accounts') + ':'
         : 'You can add accounts any time from the Add tab.';
     const total = document.getElementById('setup-networth');
     total.hidden = !count;
-    total.innerText = meta.symbol + formatMoney(getPortfolioTotal(activeCurrency)) + ' ' + activeCurrency;
+    total.innerText = formatAmount(getPortfolioTotal(activeCurrency), activeCurrency);
 }
 
 function finishSetup() {

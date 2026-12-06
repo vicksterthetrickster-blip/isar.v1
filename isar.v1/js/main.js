@@ -54,6 +54,7 @@ function startApp() {
     initDismissMenus();
     initScreenTransitions();
     initSwipeBack();
+    initPullToRefresh();
     initGlobe();
     refreshRateHistory();
     // The daily summary waits for live rates, so it compares real numbers.
@@ -65,10 +66,19 @@ function startApp() {
     // copy can't replace the accounts it adds.
     const cloudCheck = startCloudSync();
     Promise.all([cloudCheck, finishBankConnect()]).then(() => syncConnectedBanks());
-    // Back in the app after connecting a bank elsewhere (e.g. in Safari): show it straight away.
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncConnectedBanks(); });
+    // Back in the app: read the banks again, unless that happened in the last 5 minutes. After
+    // connecting a bank elsewhere (e.g. in Safari) it always reads, so the bank shows straight away.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) appReturned(); });
     // Keep an open dashboard current without relying on a page reload.
     setInterval(() => { fetchLiveRates(false); refreshHoldingPrices(); keepCloudInSync(); syncConnectedBanks(); }, 5 * 60 * 1000);
+}
+
+// Keeps the app's own files (page, styles, scripts, icons) on the device so Isar opens offline
+// (sw.js). It never stores Isar's server, Supabase or any bank answer: none of your money data.
+function registerServiceWorker() {
+    if (!('serviceWorker' in navigator) || !(location.protocol === 'https:' || location.hostname === 'localhost')) return;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+        .catch(e => console.warn('Offline support could not start:', e));
 }
 
 // --- Start-up: runs last, once every function and variable above exists ---
@@ -78,6 +88,7 @@ initStorage();                          // your saved data, settings and account
 initCloud();                            // what this device knows about the online copy (cloud.js)
 takeBankReturn();                       // back from a bank: keep its code until someone is signed in (bankconnect.js)
 watchSignIn();                          // checks the sign-in with Supabase, and handles links from Isar's emails
+registerServiceWorker();
 if (getSession()) {
     startApp();
     if (needsSetup()) showSetup();

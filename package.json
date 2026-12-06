@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Dev-only checks for Isar (lint, type checks, tests). Not deployed: Vercel deploys isar.v1/ only.",
   "scripts": {
-    "lint": "eslint isar.v1/api tools tests eslint.config.js && node tools/lint-browser.mjs",
+    "lint": "eslint isar.v1/api isar.v1/sw.js tools tests eslint.config.js && node tools/lint-browser.mjs",
     "typecheck": "tsc --noEmit -p jsconfig.json",
     "check:api": "node tools/check-api-auth.mjs",
     "test": "node --test \"tests/**/*.test.mjs\"",

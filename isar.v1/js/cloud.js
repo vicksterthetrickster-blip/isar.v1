@@ -74,7 +74,7 @@ async function uploadToCloud() {
     clearTimeout(cloudUploadTimer);
     if (!usesCloud() || !cloudReady || !cloudMeta.dirtyAt) return;
     if (cloudUploading) await cloudUploading;   // one at a time
-    if (!cloudMeta.dirtyAt) return;
+    if (!cloudReady || !cloudMeta.dirtyAt) return;      // paused meanwhile (pauseCloudUploads), or nothing left
     const changesAtStart = cloudChanges;
     cloudUploading = (async () => {
         const { data, error } = await SUPABASE_CLIENT.from(CLOUD_TABLE)
@@ -159,6 +159,7 @@ function startCloudSync() {
 // accounts just added are lost. True when it's safe to add things.
 let cloudChecking = null;
 async function cloudSettled() {
+    if (cloudPaused) return false;
     if (!CLOUD_META_KEY || cloudReady) return true;
     await syncWithCloud();
     return cloudReady;
@@ -166,7 +167,7 @@ async function cloudSettled() {
 
 // Every few minutes and when the internet comes back: finish whatever is waiting.
 function keepCloudInSync() {
-    if (!CLOUD_META_KEY) return;
+    if (!CLOUD_META_KEY || cloudPaused) return;
     if (!cloudReady) syncWithCloud();
     else uploadToCloud();
 }
@@ -186,7 +187,7 @@ async function compareWithCloud() {
         console.warn('Could not reach your online data; using this device\'s copy for now.', e);
         return reportCloudFailure(e, 'Isar couldn\'t check your account\'s online copy');
     }
-    if (cloudReady) return;               // another check finished first
+    if (cloudReady || cloudPaused) return;    // another check finished first, or uploads are paused
 
     // Nothing online yet: this is a new account, so upload what's here.
     if (!row) {
@@ -221,6 +222,29 @@ async function compareWithCloud() {
     if (cloudMeta.dirtyAt) await uploadToCloud();
     else setCloudStatus('saved');
     offerDataFromBefore();
+}
+
+// --- Pausing uploads while your data is cleared or deleted (dataprivacy.js) ---
+// An upload during a clear or delete would put the data straight back online. So before one,
+// pauseCloudUploads() stops uploads and start-up checks and waits for any in progress. It gives
+// back resume(), to call ONLY when nothing was deleted online: it restores exactly what was there
+// before (uploads stay off if start-up hadn't compared with the online copy yet) and uploads any
+// change made meanwhile. When something was deleted, never resume: the page reloads instead.
+let cloudPaused = false;
+
+async function pauseCloudUploads() {
+    cloudPaused = true;
+    if (cloudChecking) await cloudChecking.catch(() => {});
+    const wasReady = cloudReady;
+    cloudReady = false;
+    clearTimeout(cloudUploadTimer);
+    if (cloudUploading) await cloudUploading.catch(() => {});
+    clearTimeout(cloudUploadTimer);
+    return function resumeCloudUploads() {
+        cloudPaused = false;
+        cloudReady = wasReady;
+        if (cloudReady && cloudMeta.dirtyAt) cloudUploadTimer = setTimeout(uploadToCloud, CLOUD_UPLOAD_DELAY_MS);
+    };
 }
 
 // --- Combining two copies of your saved data ---

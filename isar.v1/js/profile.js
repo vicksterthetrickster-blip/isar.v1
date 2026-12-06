@@ -45,6 +45,31 @@ function renderSettings() {
         const row = el.closest('[role="switch"]');
         if (row) row.setAttribute('aria-checked', String(on));
     });
+    applyHideBalances();
+}
+
+// "Hide balances": formatCurrency (util.js) writes every amount as ••••, and one class on the
+// phone frame masks the amount boxes too (styles.css, .hide-amounts). Nothing changes in your
+// data; only what's on screen.
+function applyHideBalances() {
+    const hidden = !!USER_SETTINGS.hideBalances;
+    const frame = document.querySelector('.phone-frame');
+    if (frame) frame.classList.toggle('hide-amounts', hidden);
+    const eye = document.getElementById('hide-balances-btn');
+    if (eye) {
+        eye.setAttribute('aria-pressed', String(hidden));
+        eye.setAttribute('aria-label', hidden ? 'Show balances' : 'Hide balances');
+        eye.title = hidden ? 'Show balances' : 'Hide balances';
+    }
+}
+
+// Everything showing an amount is drawn again, so it shows (or stops showing) the dots.
+function toggleHideBalances() {
+    toggleSetting('hideBalances');
+    renderPortfolioValue();
+    renderGraph();
+    refreshAccountViews();
+    renderCurrencyMenu();
 }
 
 function toggleSetting(key) {
@@ -136,6 +161,7 @@ async function savePersonalDetails(event) {
 function openProfile() {
     document.getElementById('curr-menu').classList.remove('open');
     document.getElementById('profile-linked-count').innerText = ACCOUNTS.length + ' accounts';
+    document.getElementById('about-version').innerText = 'v' + APP_VERSION;
     renderProfileCurrency();
     document.getElementById('profile-screen').classList.add('open');
     document.getElementById('profile-content').scrollTop = 0;

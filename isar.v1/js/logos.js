@@ -1,7 +1,7 @@
 // logos.js — bank icons: the bank's real logo, simplified to one off-white shape on a tile in
 // the bank's signature colour, so every bank looks the same "Isar style".
 //
-// How a logo is made (once per bank, then saved on this device):
+// How a logo is made (once per bank, then saved on this device, apart from your money data):
 //   1. download the logo: from the bank provider when it supplies one (`logoUrl`, e.g. Enable
 //      Banking's for European banks), otherwise from logo.dev by the bank's website (`domain`)
 //   2. remove its background and redraw the logo itself in off-white (knockOutLogo)
@@ -13,42 +13,99 @@
 // are made to sit inside an app, so it's fine in this file. Empty = letter tiles only.
 const LOGO_DEV_TOKEN = 'pk_Eq7NLH3GSVCg6V_4dqF98A';
 
-const LOGO_CACHE_KEY = 'isar.logos.v1';
 const LOGO_SIZE = 96;                          // finished logo images are 96x96 (sharp at 2-3x)
 const LOGO_FILL = 0.58;                        // the logo fills 58% of the tile, like every other
 
+// --- Where finished logos are kept ---
+// In their own IndexedDB database on this device ('isar-logos'), never beside your money data.
+// They used to sit in localStorage next to your accounts and history, sharing its ~5 MB, so a
+// screen full of logos could crowd out a save. They're read into memory once at start-up
+// (logosLoaded); a logo isn't remade while that's still going on. With no IndexedDB (some
+// private-browsing modes) logos only live in memory, and are made again on the next visit.
+const LOGO_DB_NAME = 'isar-logos';
+const LOGO_DB_STORE = 'logos';                 // { key, url, at } with `key` as the key
+const LOGO_OLD_KEY = 'isar.logos.v1';          // where logos were kept before: moved over once, then removed
+const LOGO_CACHE_MAX = 150;                    // only the most recent logos are kept; a dropped one is simply remade
+
 // A logo's "key" is the bank's website (logo.dev) or the full https address of its logo.
-const logoCache = loadLogoCache();             // key -> finished image (data: URL)
+const logoCache = {};                          // key -> finished image (data: URL), oldest first
 const logoPending = {};                        // key -> true while being made
 const logoFailed = {};                         // key -> true if it couldn't be made (this session)
+let logoDb = null;                             // the open database, or null (none, or not open yet)
+const logosLoaded = loadLogoStore();
 
-function loadLogoCache() {
-    try { return JSON.parse(localStorage.getItem(LOGO_CACHE_KEY)) || {}; } catch (e) { return {}; }
+function openLogoDb() {
+    return new Promise(resolve => {
+        if (typeof indexedDB === 'undefined' || !indexedDB) return resolve(null);
+        let request;
+        try { request = indexedDB.open(LOGO_DB_NAME, 1); } catch (e) { return resolve(null); }
+        request.onupgradeneeded = () => request.result.createObjectStore(LOGO_DB_STORE, { keyPath: 'key' });
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+        request.onblocked = () => resolve(null);
+    });
 }
 
-// Each finished logo is a few KB of text, and device storage is small (~5 MB, shared with your
-// accounts), so only the most recent LOGO_CACHE_MAX logos are kept. A dropped one is simply made
-// again the next time it's shown.
-const LOGO_CACHE_MAX = 150;
-const LOGO_SAVE_DELAY_MS = 1000;
-let logoSaveTimer = null;
+// Runs one request on the logo store. Never throws: a logo that can't be saved is just remade.
+function logoStoreRequest(mode, makeRequest) {
+    return new Promise(resolve => {
+        if (!logoDb) return resolve(null);
+        try {
+            const request = makeRequest(logoDb.transaction(LOGO_DB_STORE, mode).objectStore(LOGO_DB_STORE));
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => resolve(null);
+        } catch (e) {
+            resolve(null);
+        }
+    });
+}
+
+// Start-up: logos saved in IndexedDB, plus any left in localStorage by an older version (moved
+// into IndexedDB, then removed from localStorage). Tiles already drawn get their logo.
+async function loadLogoStore() {
+    logoDb = await openLogoDb();
+    const saved = (await logoStoreRequest('readonly', store => store.getAll())) || [];
+    saved.filter(e => e && typeof e.key === 'string' && typeof e.url === 'string')
+        .sort((a, b) => (a.at || 0) - (b.at || 0))
+        .forEach(e => { logoCache[e.key] = e.url; });
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(LOGO_OLD_KEY)); } catch (e) { old = null; }
+    try { localStorage.removeItem(LOGO_OLD_KEY); } catch (e) {}
+    if (old && typeof old === 'object') {
+        Object.keys(old).forEach(key => {
+            if (typeof old[key] === 'string' && old[key].startsWith('data:image/') && !logoCache[key]) rememberLogo(key, old[key]);
+        });
+    }
+    Object.keys(logoCache).forEach(paintLogo);
+}
 
 // Adds a logo, dropping the oldest ones past the limit (objects keep the order keys were added).
 function rememberLogo(key, dataUrl) {
     delete logoCache[key];
     logoCache[key] = dataUrl;
+    logoStoreRequest('readwrite', store => store.put({ key: key, url: dataUrl, at: Date.now() }));
     const keys = Object.keys(logoCache);
-    keys.slice(0, Math.max(0, keys.length - LOGO_CACHE_MAX)).forEach(old => { delete logoCache[old]; });
-    saveLogoCache();
+    keys.slice(0, Math.max(0, keys.length - LOGO_CACHE_MAX)).forEach(old => {
+        delete logoCache[old];
+        logoStoreRequest('readwrite', store => store.delete(old));
+    });
 }
 
-// A screen full of new banks finishes many logos at once: they're saved together, once, a
-// moment later, instead of rewriting the whole cache for every single logo.
-function saveLogoCache() {
-    clearTimeout(logoSaveTimer);
-    logoSaveTimer = setTimeout(() => {
-        try { localStorage.setItem(LOGO_CACHE_KEY, JSON.stringify(logoCache)); } catch (e) {}
-    }, LOGO_SAVE_DELAY_MS);
+// "Clear saved data" and "Delete my account": the logos go too (their keys name your banks).
+function clearLogoStore() {
+    Object.keys(logoCache).forEach(key => { delete logoCache[key]; });
+    try { localStorage.removeItem(LOGO_OLD_KEY); } catch (e) {}
+    if (logoDb) { try { logoDb.close(); } catch (e) {} logoDb = null; }
+    try { if (typeof indexedDB !== 'undefined' && indexedDB) indexedDB.deleteDatabase(LOGO_DB_NAME); } catch (e) {}
+}
+
+// Every tile showing this logo's bank gets the finished logo.
+function paintLogo(key) {
+    const url = logoCache[key];
+    if (!url) return;
+    document.querySelectorAll('[data-logo-key]').forEach(el => {
+        if (el.dataset.logoKey === key) el.innerHTML = '<img src="' + escapeHTML(url) + '" alt="">';
+    });
 }
 
 // The website of a bank or account: its own `domain`, or the matching bank in topBanks.
@@ -90,16 +147,18 @@ function bankIconHTML(item, size) {
 }
 
 // Starts making a logo in the background; when it's ready, every tile showing that bank updates.
+// Waits for the saved logos first, so a logo already on this device is never downloaded again.
 function requestLogo(key) {
     const direct = key.startsWith('https://');
     if ((!direct && !LOGO_DEV_TOKEN) || logoPending[key] || logoFailed[key]) return;
     logoPending[key] = true;
-    makeLogo(direct ? key : 'https://img.logo.dev/' + encodeURIComponent(key) + '?token=' + LOGO_DEV_TOKEN + '&size=128&format=png&fallback=404').then(dataUrl => {
-        delete logoPending[key];
-        if (!dataUrl) { logoFailed[key] = true; return; }
-        rememberLogo(key, dataUrl);
-        document.querySelectorAll('[data-logo-key="' + CSS.escape(key) + '"]').forEach(el => {
-            el.innerHTML = '<img src="' + escapeHTML(dataUrl) + '" alt="">';
+    logosLoaded.then(() => {
+        if (logoCache[key]) { delete logoPending[key]; return paintLogo(key); }
+        return makeLogo(direct ? key : 'https://img.logo.dev/' + encodeURIComponent(key) + '?token=' + LOGO_DEV_TOKEN + '&size=128&format=png&fallback=404').then(dataUrl => {
+            delete logoPending[key];
+            if (!dataUrl) { logoFailed[key] = true; return; }
+            rememberLogo(key, dataUrl);
+            paintLogo(key);
         });
     });
 }

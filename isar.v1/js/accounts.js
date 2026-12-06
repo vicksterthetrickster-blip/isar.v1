@@ -6,10 +6,13 @@ function formatAccountBalance(account) {
     return formatAmount(account.balance, account.currency);
 }
 
-// "$5,300 AUD", with the minus sign before the symbol for debts: "−$5,300 AUD".
-function formatAmount(amount, code, wholeNumber) {
-    const digits = wholeNumber ? 0 : 2;
-    return (amount < 0 ? '−' : '') + CURRENCY_META[code].symbol + Math.abs(amount).toLocaleString('en-US', { maximumFractionDigits: digits }) + ' ' + code;
+// "$5,300.00 AUD", with the minus sign before the symbol for debts: "−$5,300.00 AUD". The code is
+// added because many currencies share a symbol ($); a few show it already ("CHF 120.00").
+// The number itself comes from formatCurrency (util.js): local style, the currency's own decimals.
+// `sign`: 'always' for a change ("+$12.00 AUD"), as for formatCurrency.
+function formatAmount(amount, code, wholeNumber, maxDigits, sign) {
+    const text = formatCurrency(amount, code, { whole: wholeNumber, maxDigits: maxDigits, sign: sign });
+    return text === NO_AMOUNT || text === HIDDEN_AMOUNT || text.includes(code) ? text : text + ' ' + code;
 }
 
 // "≈ $58,366 AUD": the balance in the currency chosen on the net worth card.
@@ -18,6 +21,48 @@ function formatConvertedBalance(account) {
     if (account.currency === activeCurrency) return '';
     const value = convertFromBase(convertToBase(account.balance, account.currency), activeCurrency);
     return '≈ ' + formatAmount(value, activeCurrency, true);
+}
+
+// --- How fresh each balance is ---
+// Connected accounts update by themselves, so one whose balance is more than a day old gets an
+// amber dot: the bank may need approving again, or its last reads failed. Accounts you update by
+// hand say when you last did, without the dot: weeks between updates is normal for a house.
+const STALE_BALANCE_MS = 24 * 60 * 60 * 1000;
+
+// When an account's balance was last read from the bank or typed in (ms), or null if unknown.
+// Accounts saved before balanceAt existed use their newest history point until the next read.
+function balanceTime(account) {
+    if (typeof account.balanceAt === 'number' && isFinite(account.balanceAt)) return account.balanceAt;
+    const seen = (Array.isArray(account.history) ? account.history : []).filter(h => h && !h.fromTransactions && typeof h.date === 'string');
+    const last = seen[seen.length - 1];
+    if (!last) return null;
+    const time = Date.parse(last.date + 'T' + (/^\d\d:\d\d$/.test(last.time || '') ? last.time : '00:00') + ':00');
+    return isNaN(time) ? null : time;
+}
+
+function isBalanceStale(account, now) {
+    const time = balanceTime(account);
+    return !!account.bankAccountId && time !== null && now - time > STALE_BALANCE_MS;
+}
+
+// The oldest balance among `accounts` (a total is only as fresh as its oldest part), or null.
+function oldestBalance(accounts, now) {
+    const times = accounts.map(balanceTime).filter(t => t !== null);
+    if (!times.length) return null;
+    return { time: Math.min(...times), stale: accounts.some(a => isBalanceStale(a, now)) };
+}
+
+function staleDotHTML() {
+    return '<span class="stale-dot" role="img" aria-label="More than a day old" title="More than a day old"></span>';
+}
+
+// The small line under an account row: "Updated 2h ago", or a "Sample" chip for sample accounts.
+function rowFreshnessHTML(accounts) {
+    if (!accounts[0].userLinked) return '<span class="sample-chip">Sample</span>';
+    const now = Date.now();
+    const oldest = oldestBalance(accounts, now);
+    if (!oldest) return '';
+    return '<div class="row-fresh">' + (oldest.stale ? staleDotHTML() : '') + 'Updated ' + formatTimeAgo(oldest.time, now) + '</div>';
 }
 
 // `insideBank`: listed on its bank's screen, where several accounts may share the bank's name
@@ -30,15 +75,15 @@ function accountRowHTML(account, insideBank) {
     return '<div class="account-row" role="button" tabindex="0" data-id="' + escapeHTML(account.id) + '" onclick="openAccount(this.dataset.id)">' +
         '<div style="display: flex; align-items: center; gap: 12px; min-width: 0;">' +
             bankIconHTML(account, 36) +
-            '<div><div style="font-size: 14px; font-weight: 600;">' + escapeHTML(name) + '</div>' +
-            '<div style="font-size: 12px; color: #8A8A93;">' + escapeHTML(account.type) + '</div></div>' +
+            '<div><div style="font-size: 0.875rem; font-weight: 600;">' + escapeHTML(name) + '</div>' +
+            '<div style="font-size: 0.75rem; color: #8A8A93;">' + escapeHTML(account.type) + '</div>' + rowFreshnessHTML([account]) + '</div>' +
         '</div>' +
         '<div style="display: flex; align-items: center; gap: 8px;">' +
             '<div style="text-align: right;">' +
-                '<div style="font-size: 14px; font-weight: 700;">' + formatAccountBalance(account) + '</div>' +
-                (converted ? '<div style="font-size: 12px; color: #8A8A93; margin-top: 2px;">' + converted + '</div>' : '') +
+                '<div class="amount" style="font-size: 0.875rem; font-weight: 700;">' + formatAccountBalance(account) + '</div>' +
+                (converted ? '<div class="amount" style="font-size: 0.75rem; color: #8A8A93; margin-top: 2px;">' + converted + '</div>' : '') +
             '</div>' +
-            '<span style="font-size: 16px; color: #8A8A93;">›</span>' +
+            '<span style="font-size: 1rem; color: #8A8A93;">›</span>' +
         '</div>' +
     '</div>';
 }
@@ -90,15 +135,15 @@ function bankRowHTML(accounts) {
     return '<div class="account-row" role="button" tabindex="0" data-id="' + escapeHTML(first.id) + '" onclick="openBank(this.dataset.id)">' +
         '<div style="display: flex; align-items: center; gap: 12px; min-width: 0;">' +
             bankIconHTML(first, 36) +
-            '<div><div style="font-size: 14px; font-weight: 600;">' + escapeHTML(first.bankName || first.name) + '</div>' +
-            '<div style="font-size: 12px; color: #8A8A93;">' + accounts.length + ' accounts</div></div>' +
+            '<div><div style="font-size: 0.875rem; font-weight: 600;">' + escapeHTML(first.bankName || first.name) + '</div>' +
+            '<div style="font-size: 0.75rem; color: #8A8A93;">' + accounts.length + ' accounts</div>' + rowFreshnessHTML(accounts) + '</div>' +
         '</div>' +
         '<div style="display: flex; align-items: center; gap: 8px;">' +
             '<div style="text-align: right;">' +
-                '<div style="font-size: 14px; font-weight: 700;">' + formatAmount(bankTotalIn(accounts, main), main) + '</div>' +
-                (converted ? '<div style="font-size: 12px; color: #8A8A93; margin-top: 2px;">' + converted + '</div>' : '') +
+                '<div class="amount" style="font-size: 0.875rem; font-weight: 700;">' + formatAmount(bankTotalIn(accounts, main), main) + '</div>' +
+                (converted ? '<div class="amount" style="font-size: 0.75rem; color: #8A8A93; margin-top: 2px;">' + converted + '</div>' : '') +
             '</div>' +
-            '<span style="font-size: 16px; color: #8A8A93;">›</span>' +
+            '<span style="font-size: 1rem; color: #8A8A93;">›</span>' +
         '</div>' +
     '</div>';
 }
@@ -143,10 +188,10 @@ function renderBankDetail() {
     document.getElementById('bank-content').innerHTML =
         '<div class="card" style="align-items: center; text-align: center; gap: 6px;">' +
             bankIconHTML(first, 56) +
-            '<div style="font-size: 16px; font-weight: 700; margin-top: 4px;">' + escapeHTML(first.bankName || first.name) + '</div>' +
-            '<div style="font-size: 13px; color: #8A8A93;">' + accounts.length + (accounts.length === 1 ? ' account' : ' accounts') + ' · total in ' + main + '</div>' +
-            '<div style="font-size: 28px; font-weight: 800; margin-top: 4px;">' + formatAmount(bankTotalIn(accounts, main), main) + '</div>' +
-            (converted ? '<div style="font-size: 13px; color: #8A8A93;">' + converted + '</div>' : '') +
+            '<div style="font-size: 1rem; font-weight: 700; margin-top: 4px;">' + escapeHTML(first.bankName || first.name) + '</div>' +
+            '<div style="font-size: 0.8125rem; color: #8A8A93;">' + accounts.length + (accounts.length === 1 ? ' account' : ' accounts') + ' · total in ' + main + '</div>' +
+            '<div class="amount" style="font-size: 1.75rem; font-weight: 800; margin-top: 4px;">' + formatAmount(bankTotalIn(accounts, main), main) + '</div>' +
+            (converted ? '<div class="amount" style="font-size: 0.8125rem; color: #8A8A93;">' + converted + '</div>' : '') +
         '</div>' +
         '<div class="group-head"><span>Accounts</span><span></span></div>' +
         bankAccountListHTML(ordered) +
@@ -164,7 +209,7 @@ function bankAccountListHTML(ordered) {
         const purses = ordered.filter(x => x.parentName === a.parentName);
         const main = bankMainCurrency(purses);
         return '<div class="group-head" style="margin-top: 6px;"><span>' + escapeHTML(a.parentName) + ' · ' + purses.length + ' currencies</span>' +
-                '<span>' + formatAmount(bankTotalIn(purses, main), main, true) + '</span></div>' +
+                '<span class="amount">' + formatAmount(bankTotalIn(purses, main), main, true) + '</span></div>' +
             purses.map(p => accountRowHTML(p, true)).join('');
     }).join('');
 }
@@ -184,7 +229,7 @@ function renderAccountRows() {
         const list = ordered.filter(a => accountGroup(a) === group.id);
         if (!list.length) return '';
         const total = list.reduce((sum, a) => sum + convertFromBase(convertToBase(a.balance, a.currency), activeCurrency), 0);
-        return '<div class="group-head"><span>' + group.label + '</span><span>' + formatAmount(total, activeCurrency, true) + '</span></div>' +
+        return '<div class="group-head"><span>' + group.label + '</span><span class="amount">' + formatAmount(total, activeCurrency, true) + '</span></div>' +
             groupRowsHTML(list);
     }).join('');
     renderBankDetail();          // an open bank screen follows new balances and currency changes
@@ -237,7 +282,7 @@ function setAccountTimeframe(label) {
 function renderAccountTimeframes() {
     document.getElementById('acct-timeframes').innerHTML = ACCOUNT_TIMEFRAMES.map(pair => {
         const active = pair[1] === accountTimeframe;
-        return '<button class="interactive-btn" data-id="' + escapeHTML(pair[1]) + '" onclick="setAccountTimeframe(this.dataset.id)" style="flex: 1; padding: 6px 0; border-radius: 8px; font-size: 12px; ' +
+        return '<button class="interactive-btn" data-id="' + escapeHTML(pair[1]) + '" onclick="setAccountTimeframe(this.dataset.id)" style="flex: 1; padding: 6px 0; border-radius: 8px; font-size: 0.75rem; ' +
             'border: 1px solid ' + (active ? '#00FF85' : '#27272A') + '; background: ' + (active ? '#27272A' : '#18181B') + '; ' +
             'color: ' + (active ? '#00FF85' : '#fff') + '; font-weight: ' + (active ? '700' : '600') + ';">' + pair[0] + '</button>';
     }).join('');
@@ -262,7 +307,7 @@ function renderAcctCurrencyMenu(account) {
         const activeClass = code === acctViewCurrency ? ' active' : '';
         return `<button class="dropdown-item${activeClass}" data-id="${escapeHTML(code)}" onclick="setAcctViewCurrency(this.dataset.id)">` +
                `<span>${meta.flag} ${code}</span>` +
-               `<span style="color:#8A8A93">${value < 0 ? '−' : ''}${meta.symbol}${Math.abs(Math.round(value)).toLocaleString('en-US')}</span>` +
+               `<span class="amount" style="color:#8A8A93">${formatCurrency(value, code, { whole: true })}</span>` +
                `</button>`;
     }).join('');
 }
@@ -312,7 +357,7 @@ function renderAccountDetail() {
     const share = assetsAUD > 0 ? convertToBase(account.balance, account.currency) / assetsAUD * 100 : null;
     document.getElementById('acct-detail-type').innerText = account.type;
     document.getElementById('acct-detail-currency').innerText = account.currency + ' ' + CURRENCY_META[account.currency].flag;
-    document.getElementById('acct-detail-share').innerText = share === null ? '—' : share.toFixed(1) + '%';
+    document.getElementById('acct-detail-share').innerText = formatPercent(share);
     document.getElementById('acct-share-row').hidden = debt;
 
     // A property shows its equity (value minus linked debts); a linked debt shows its property.
@@ -330,12 +375,12 @@ function renderAccountDetail() {
 
 // --- Your own accounts: update balance, edit, remove ---
 // Only accounts the user added can be changed; the sample accounts are read-only.
-const ACCT_BTN_STYLE = 'flex: 1; border-radius: 12px; padding: 10px 0; font-size: 13px; font-weight: 700; ';
+const ACCT_BTN_STYLE = 'flex: 1; border-radius: 12px; padding: 10px 0; font-size: 0.8125rem; font-weight: 700; ';
 
 function renderAcctActions(account) {
     const el = document.getElementById('acct-actions');
     if (!account.userLinked) {
-        el.innerHTML = '<div style="font-size: 12px; color: #8A8A93; text-align: center;">Sample account (read-only). Turn off "Show sample data" in Account settings to use only your own accounts.</div>';
+        el.innerHTML = '<div style="font-size: 0.75rem; color: #8A8A93; text-align: center;">Sample account (read-only). Turn off "Show sample data" in Account settings to use only your own accounts.</div>';
         return;
     }
     const updateLabel = isDebt(account) ? 'Update amount' : isValuedByHand(account) ? 'Update value' : 'Update balance';
@@ -353,20 +398,20 @@ function renderAcctActions(account) {
 // never built from data.
 function showAccountForm(title, fieldsHTML, saveCall) {
     openModal(
-        '<h3 id="modal-heading" style="font-size: 16px; font-weight: 700; color: #fff;">' + escapeHTML(title) + '</h3>' +
+        '<h3 id="modal-heading" style="font-size: 1rem; font-weight: 700; color: #fff;">' + escapeHTML(title) + '</h3>' +
         fieldsHTML +
-        '<p id="acct-form-error" role="alert" style="display: none; font-size: 12px; color: #FF4D6D; margin-top: -6px;"></p>' +
+        '<p id="acct-form-error" role="alert" style="display: none; font-size: 0.75rem; color: #FF4D6D; margin-top: -6px;"></p>' +
         '<div style="display: flex; gap: 10px;">' +
-            '<button onclick="closeModalAndReset()" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;">Cancel</button>' +
-            '<button onclick="' + saveCall + '" style="flex: 1; background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 14px; font-weight: 700; cursor: pointer;">Save</button>' +
+            '<button onclick="closeModalAndReset()" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 0.875rem; font-weight: 600; cursor: pointer;">Cancel</button>' +
+            '<button onclick="' + saveCall + '" style="flex: 1; background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 0.875rem; font-weight: 700; cursor: pointer;">Save</button>' +
         '</div>');
 }
 
 // `label` is plain text (it's escaped here).
 function formInputHTML(id, label, value, type) {
-    return '<label style="display: flex; flex-direction: column; gap: 4px; text-align: left; font-size: 12px; color: #A1A1AA;">' + escapeHTML(label) +
+    return '<label style="display: flex; flex-direction: column; gap: 4px; text-align: left; font-size: 0.75rem; color: #A1A1AA;">' + escapeHTML(label) +
         '<input id="' + id + '" type="' + (type || 'text') + '"' + (type === 'number' ? ' inputmode="decimal" min="0" step="0.01"' : '') +
-        ' value="' + escapeHTML(value) + '" style="background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; color: #fff; font-size: 14px; outline: none;"></label>';
+        ' value="' + escapeHTML(value) + '" style="background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; color: #fff; font-size: 0.875rem; outline: none;"></label>';
 }
 
 function showAccountFormError(message) {
@@ -381,7 +426,7 @@ function openUpdateBalance() {
     // Debts are stored as negatives, but you always type the positive amount you owe.
     const word = isDebt(account) ? 'Amount owed' : isValuedByHand(account) ? 'Value' : 'Balance';
     showAccountForm('Update ' + word.toLowerCase(),
-        '<p style="font-size: 13px; color: #A1A1AA; margin-top: -8px;">Today\'s ' + word.toLowerCase() + ' of ' + escapeHTML(account.name) + ' in ' + account.currency + '. It\'s saved in its history.</p>' +
+        '<p style="font-size: 0.8125rem; color: #A1A1AA; margin-top: -8px;">Today\'s ' + word.toLowerCase() + ' of ' + escapeHTML(account.name) + ' in ' + account.currency + '. It\'s saved in its history.</p>' +
         formInputHTML('acct-form-balance', word + ' (' + account.currency + ')', Math.abs(account.balance), 'number'),
         'saveUpdatedBalance()');
 }
@@ -404,11 +449,11 @@ function openEditAccount() {
     // A connected account's currency can be corrected: the bank's numbers are already in the
     // real currency, only its label can be wrong (Australian banks leave it out, which means "AUD").
     const currencyField = account.bankAccountId
-        ? '<label style="display: flex; flex-direction: column; gap: 4px; text-align: left; font-size: 12px; color: #A1A1AA;">Currency (if the bank labels it wrongly)' +
+        ? '<label style="display: flex; flex-direction: column; gap: 4px; text-align: left; font-size: 0.75rem; color: #A1A1AA;">Currency (if the bank labels it wrongly)' +
             '<select id="acct-form-currency" class="form-select">' +
                 Object.keys(CURRENCY_META).map(code => '<option value="' + code + '"' + (code === account.currency ? ' selected' : '') + '>' + CURRENCY_META[code].flag + ' ' + code + '</option>').join('') +
             '</select></label>'
-        : '<p style="font-size: 12px; color: #8A8A93; margin-top: -6px;">Currency can\'t be changed, because the history is stored in ' + account.currency + '. To change it, remove the account and add it again.</p>';
+        : '<p style="font-size: 0.75rem; color: #8A8A93; margin-top: -6px;">Currency can\'t be changed, because the history is stored in ' + account.currency + '. To change it, remove the account and add it again.</p>';
     showAccountForm('Edit account',
         formInputHTML('acct-form-name', 'Name', account.name) +
         formInputHTML('acct-form-type', 'Type (e.g. Savings, Checking)', account.type) +

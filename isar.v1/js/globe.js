@@ -32,6 +32,8 @@ let globeTarget = null;                 // { spin, tilt } the globe is easing to
 let globeSelected = null;               // currency code of the selected marker
 let globeDrag = null;                   // { x, y, startX, startY, moved } while a finger is down
 let globeFrame = null, globeLastTime = 0;
+let globeRunning = false;               // the Globe tab is on screen (startGlobe / stopGlobe)
+let globeBackdrop = null;               // { key, canvas }: the sphere and its glow, drawn once per size
 let globeHoldings = null;               // getHoldings(), worked out when the tab is drawn, not every frame
 let exposureCurrency = null, exposureMove = -10;
 
@@ -105,19 +107,8 @@ function drawGlobe(time) {
     const centre = size / 2, radius = size * 0.44;
     const screen = p => ({ x: centre + p.x * radius, y: centre - p.y * radius });
 
-    // The sphere, with a soft green glow around its edge
-    const glow = ctx.createRadialGradient(centre, centre, radius * 0.9, centre, centre, radius * 1.12);
-    glow.addColorStop(0, 'rgba(0, 255, 133, 0.13)');
-    glow.addColorStop(1, 'rgba(0, 255, 133, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, size, size);
-    const body = ctx.createRadialGradient(centre - radius * 0.3, centre - radius * 0.35, radius * 0.1, centre, centre, radius);
-    body.addColorStop(0, '#14201B');
-    body.addColorStop(1, '#0B0F0D');
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    ctx.arc(centre, centre, radius, 0, Math.PI * 2);
-    ctx.fill();
+    // The sphere and its glow never change, so they're copied from a picture drawn once
+    ctx.drawImage(globeBackdropFor(size, ratio), 0, 0, size, size);
 
     // Land: brighter towards the middle of the globe, in three shades (drawn in batches for speed)
     if (!globeDots) globeDots = buildGlobeDots();
@@ -201,6 +192,32 @@ function drawGlobe(time) {
     });
 }
 
+// The sphere, with a soft green glow around its edge, drawn once on a canvas of its own for this
+// size and screen sharpness. Every frame copies it instead of painting two gradients again.
+function globeBackdropFor(size, ratio) {
+    const key = size + 'x' + ratio;
+    if (globeBackdrop && globeBackdrop.key === key) return globeBackdrop.canvas;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.round(size * ratio);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const centre = size / 2, radius = size * 0.44;
+    const glow = ctx.createRadialGradient(centre, centre, radius * 0.9, centre, centre, radius * 1.12);
+    glow.addColorStop(0, 'rgba(0, 255, 133, 0.13)');
+    glow.addColorStop(1, 'rgba(0, 255, 133, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+    const body = ctx.createRadialGradient(centre - radius * 0.3, centre - radius * 0.35, radius * 0.1, centre, centre, radius);
+    body.addColorStop(0, '#14201B');
+    body.addColorStop(1, '#0B0F0D');
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(centre, centre, radius, 0, Math.PI * 2);
+    ctx.fill();
+    globeBackdrop = { key: key, canvas: canvas };
+    return canvas;
+}
+
 // Keeps an angle between 0 and 360.
 function wrapDegrees(angle) {
     return ((angle % 360) + 360) % 360;
@@ -231,17 +248,34 @@ function globeLoop(time) {
         globeSpin = wrapDegrees(globeSpin + GLOBE_SPIN_PER_SECOND * elapsed / 1000);
     }
     drawGlobe(time);
-    globeFrame = requestAnimationFrame(globeLoop);
+    // Only keep drawing while something on it moves. With reduced motion and nothing being dragged
+    // or turning, the picture is still, so the loop stops (and the battery rests) until a touch,
+    // a tap or new numbers ask for another frame (requestGlobeFrame).
+    globeFrame = globeIsMoving() ? requestAnimationFrame(globeLoop) : null;
 }
 
-function startGlobe() {
-    if (globeFrame !== null) return;
-    globeHoldings = null;               // worked out again on the first frame
+// Something on the globe changes from one frame to the next: it's being dragged, it's turning
+// towards a place, or (unless less motion was asked for) it spins, pulses and sends dots along its lines.
+function globeIsMoving() {
+    return !!globeDrag || !!globeTarget || !prefersReducedMotion();
+}
+
+// Draws the globe again soon, if it's on screen and not already being drawn.
+function requestGlobeFrame() {
+    if (!globeRunning || globeFrame !== null) return;
     globeLastTime = performance.now();
     globeFrame = requestAnimationFrame(globeLoop);
 }
 
+function startGlobe() {
+    if (globeRunning) return;
+    globeRunning = true;
+    globeHoldings = null;               // worked out again on the first frame
+    requestGlobeFrame();
+}
+
 function stopGlobe() {
+    globeRunning = false;
     if (globeFrame !== null) cancelAnimationFrame(globeFrame);
     globeFrame = null;
 }
@@ -255,6 +289,7 @@ function selectGlobeCurrency(code) {
     } else {
         globeTarget = { spin: globeSpin, tilt: GLOBE_DEFAULT_TILT };
     }
+    requestGlobeFrame();
     // Only the highlight changes: rebuilding the list would destroy the row being pressed
     document.querySelectorAll('.globe-row').forEach(row => {
         row.classList.toggle('selected', row.dataset.code === globeSelected);
@@ -269,6 +304,7 @@ function initGlobe() {
     canvas.addEventListener('pointerdown', e => {
         globeDrag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false };
         canvas.setPointerCapture(e.pointerId);          // keeps the drag going if the finger leaves the globe
+        requestGlobeFrame();
     });
     canvas.addEventListener('pointermove', e => {
         if (!globeDrag) return;
@@ -281,6 +317,7 @@ function initGlobe() {
         globeTilt = Math.max(-GLOBE_MAX_TILT, Math.min(GLOBE_MAX_TILT, globeTilt + (e.clientY - globeDrag.y) * GLOBE_DRAG_SPEED));
         globeDrag.x = e.clientX;
         globeDrag.y = e.clientY;
+        requestGlobeFrame();
     });
     canvas.addEventListener('pointerup', e => {
         const tapped = globeDrag && !globeDrag.moved;
@@ -304,6 +341,7 @@ function initGlobe() {
 // --- Under the globe: the list of places, and the currency move calculator ---
 function renderGlobeTab() {
     const holdings = globeHoldings = getHoldings();
+    requestGlobeFrame();                // new numbers: markers may have grown or moved
     const debts = convertFromBase(getDebtsTotalAUD(), activeCurrency);
     document.getElementById('globe-summary').innerText = holdings.length
         ? holdings.length + (holdings.length === 1 ? ' currency' : ' currencies') + ' · ' + formatAmount(holdings.reduce((sum, g) => sum + g.value, 0), activeCurrency, true) + ' in assets'
@@ -320,7 +358,7 @@ function renderGlobeTab() {
             '</span>' +
             '<span class="globe-value">' + formatAmount(holding.native, holding.code, true) +
                 (holding.code === activeCurrency ? '' : '<small>≈ ' + formatAmount(holding.value, activeCurrency, true) + '</small>') +
-                '<small>' + (holding.share * 100).toFixed(1) + '%</small>' +
+                '<small>' + formatPercent(holding.share * 100) + '</small>' +
             '</span>' +
         '</button>';
     }).join('');
@@ -344,16 +382,15 @@ function renderExposure(holdings) {
         '<option value="' + h.code + '"' + (h.code === exposureCurrency ? ' selected' : '') + '>' + CURRENCY_META[h.code].flag + ' ' + h.code + '</option>'
     ).join('');
     document.getElementById('exposure-move').value = exposureMove;
-    document.getElementById('exposure-move-label').innerText = (exposureMove > 0 ? '+' : '') + exposureMove + '%';
+    document.getElementById('exposure-move-label').innerText = formatPercent(exposureMove, { sign: 'always', decimals: 0 });
 
     // A debt in the same currency cancels out part of the effect, so it's counted here
     const owed = ACCOUNTS.filter(a => isDebt(a) && a.currency === exposureCurrency)
         .reduce((sum, a) => sum + convertFromBase(convertToBase(a.balance, a.currency), activeCurrency), 0);
     const change = (selected.value + owed) * exposureMove / 100;
-    const meta = CURRENCY_META[activeCurrency];
     document.getElementById('exposure-result').innerText = !exposureMove ? 'Move the slider to try a change.'
-        : 'If ' + exposureCurrency + ' ' + (exposureMove < 0 ? 'fell ' : 'rose ') + Math.abs(exposureMove) + '%, your net worth would ' + (change < 0 ? 'drop ' : 'grow ') +
-          'by ' + meta.symbol + Math.round(Math.abs(change)).toLocaleString('en-US') + ' ' + activeCurrency + '.';
+        : 'If ' + exposureCurrency + ' ' + (exposureMove < 0 ? 'fell ' : 'rose ') + formatPercent(Math.abs(exposureMove), { decimals: 0 }) + ', your net worth would ' + (change < 0 ? 'drop ' : 'grow ') +
+          'by ' + formatAmount(Math.abs(change), activeCurrency, true) + '.';
 }
 
 function setExposureCurrency(code) {

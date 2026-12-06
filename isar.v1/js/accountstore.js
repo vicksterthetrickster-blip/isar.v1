@@ -12,6 +12,7 @@
  * @property {string} id
  * @property {string} name
  * @property {number} balance
+ * @property {number} [balanceAt]           when the balance was last read from the bank or typed in (ms)
  * @property {string} currency
  * @property {string} [bankName]
  * @property {string} [type]
@@ -45,7 +46,7 @@
 
 // The fields saved on this device and online. Anything else on an account isn't kept.
 const ACCOUNT_FIELDS = [
-    'id', 'bankName', 'name', 'type', 'letter', 'color', 'balance', 'currency',
+    'id', 'bankName', 'name', 'type', 'letter', 'color', 'balance', 'balanceAt', 'currency',
     'addedDate', 'history', 'historySource',
     'group', 'kind', 'linkedTo',
     'holdings', 'holdingsSource',                       // investments only (holdings.js)
@@ -58,8 +59,8 @@ const ACCOUNT_FIELDS = [
 
 /**
  * A new account of yours. `fields` needs at least id, name, balance and currency; the rest
- * gets the usual starting values: a letter from the name, today as the day it was added, and a
- * history that starts today at its balance.
+ * gets the usual starting values: a letter from the name, today as the day it was added, a
+ * history that starts today at its balance, and now as the time that balance was read.
  * @param {Partial<Account> & {id: string, name: string, balance: number, currency: string}} fields
  * @returns {Account}
  */
@@ -70,19 +71,26 @@ function makeAccount(fields) {
         color: '#1E1E24',
         addedDate: addedDate,
         history: [{ date: addedDate, time: currentTimeHHMM(), balance: fields.balance }],
+        balanceAt: Date.now(),
         userLinked: true
     }, fields);
 }
 
-// Saves your own accounts (sample accounts are never saved).
-function saveLinkedAccounts() {
+// Your own accounts as they're saved: exactly the ACCOUNT_FIELDS (sample accounts never are).
+// Also what "Download my data" exports (dataprivacy.js).
+function accountsForSaving() {
     const accounts = /** @type {Account[]} */ (/** @type {unknown} */ (ACCOUNTS));
-    SAVED.linkedAccounts = accounts.filter(a => a.userLinked).map(a => {
+    return accounts.filter(a => a.userLinked).map(a => {
         /** @type {Record<string, unknown>} */
         const copy = {};
         ACCOUNT_FIELDS.forEach(field => { copy[field] = a[/** @type {keyof Account} */ (field)]; });
         return copy;
     });
+}
+
+// Saves your own accounts (sample accounts are never saved).
+function saveLinkedAccounts() {
+    SAVED.linkedAccounts = accountsForSaving();
     saveData();
 }
 

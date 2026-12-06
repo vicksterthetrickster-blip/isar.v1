@@ -261,10 +261,6 @@ function rateDateOnOrBefore(date) {
     return found;
 }
 
-function formatMoney(value) {
-    return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
 // <option> tags for every supported currency, e.g. "🇯🇵 JPY · Japanese Yen".
 // Used by the link-a-bank form and the display-currency picker.
 function currencyOptionsHTML(selected) {
@@ -286,7 +282,7 @@ function renderCurrencyMenu() {
         const activeClass = code === activeCurrency ? ' active' : '';
         return `<button class="dropdown-item${activeClass}" data-id="${escapeHTML(code)}" onclick="selectCurrency(this.dataset.id)">` +
                `<span>${meta.flag} ${code}</span>` +
-               `<span style="color:#8A8A93">${value < 0 ? '−' : ''}${meta.symbol}${Math.abs(Math.round(value)).toLocaleString('en-US')}</span>` +
+               `<span class="amount" style="color:#8A8A93">${formatCurrency(value, code, { whole: true })}</span>` +
                `</button>`;
     }).join('');
 }
@@ -310,19 +306,34 @@ function renderPortfolioValue() {
 
     document.getElementById('curr-label').innerText = code + ' ' + meta.flag;
     const total = getPortfolioTotal(code);
-    document.getElementById('balance-display').innerText = (total < 0 ? '−' : '') + meta.symbol + formatMoney(Math.abs(total));
+    document.getElementById('balance-display').innerText = formatCurrency(total, code);
 
     // Assets and debts, once there are any debts
     const debtsAUD = getDebtsTotalAUD();
     const split = document.getElementById('networth-split');
     split.hidden = !debtsAUD;
-    split.innerText = 'Assets ' + meta.symbol + Math.round(convertFromBase(getAssetsTotalAUD(), code)).toLocaleString('en-US') + ' · Debts −' + meta.symbol + Math.round(Math.abs(convertFromBase(debtsAUD, code))).toLocaleString('en-US');
+    split.innerText = 'Assets ' + formatCurrency(convertFromBase(getAssetsTotalAUD(), code), code, { whole: true }) + ' · Debts ' + formatCurrency(-Math.abs(convertFromBase(debtsAUD, code)), code, { whole: true });
+
+    renderBalanceFreshness();
 
     // Change over the past month, worked out from the history records.
     const change = getPastMonthChange(code);
     if (!change) { sub.innerText = ''; return; }
     const up = change.amount >= 0;
     sub.style.color = up ? '#00FF85' : '#FF4D6D';
-    sub.innerText = (up ? '↑ +' : '↓ −') + Math.abs(change.pct).toFixed(1) + '% (' +
-        (up ? '+' : '−') + meta.symbol + formatMoney(Math.abs(change.amount)) + ' ' + code + ') past month';
+    sub.innerText = (up ? '↑ ' : '↓ ') + formatPercent(change.pct, { sign: 'always' }) + ' (' +
+        formatAmount(change.amount, code, false, undefined, 'always') + ') past month';
+}
+
+// Under the total: how fresh the bank balances in it are (the oldest one, with an amber dot once
+// it's more than a day old), and whether sample accounts are counted in it.
+function renderBalanceFreshness() {
+    const fresh = document.getElementById('balance-fresh');
+    const sample = document.getElementById('balance-sample');
+    if (!fresh || !sample) return;
+    const now = Date.now();
+    const oldest = oldestBalance(ACCOUNTS.filter(a => a.userLinked && a.bankAccountId), now);
+    fresh.hidden = !oldest;
+    if (oldest) fresh.innerHTML = (oldest.stale ? staleDotHTML() : '') + 'Bank balances updated ' + formatTimeAgo(oldest.time, now);
+    sample.hidden = !ACCOUNTS.some(a => !a.userLinked);
 }

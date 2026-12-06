@@ -51,7 +51,7 @@ function drawGraph(points, ids, size) {
     if (pctEl) {
         pctEl.parentElement.style.color = color;
         const pct = percentChange(first, last);        // also right for debts and negative totals
-        pctEl.innerText = pct === null ? '—' : (up ? '+' : '') + pct.toFixed(1) + '%';
+        pctEl.innerText = formatPercent(pct, { sign: 'always' });
     }
 
     // Six evenly spaced date labels across the visible window.

@@ -92,5 +92,7 @@ function showDailySummary() {
     if (from === null || to === null || to === from) return;
     SAVED.lastSummaryDate = today;
     saveData();
-    showToast('Net worth ' + (to > from ? 'up ' : 'down ') + CURRENCY_META[activeCurrency].symbol + formatMoney(Math.abs(to - from)) + ' since ' + formatGraphDate(previous.t, true));
+    // With balances hidden (in public), the toast says which way, not how much.
+    const amount = amountsHidden() ? '' : formatCurrency(Math.abs(to - from), activeCurrency) + ' ';
+    showToast('Net worth ' + (to > from ? 'up ' : 'down ') + amount + 'since ' + formatGraphDate(previous.t, true));
 }

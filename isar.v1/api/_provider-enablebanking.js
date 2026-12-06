@@ -10,6 +10,8 @@
 //                                                        -> { transactions (Isar's shape, see js/transactions.js),
 //                                                             truncated, skipped }
 //   logoFor(connection)                                  -> the bank's logo URL
+//   endConnection({ connection })                        -> ends the session; the bank's consent closes
+//                                                           too "if possible" (only this adapter has it)
 //
 // Every request to Enable Banking is signed with Isar's private RSA key (a "JWT"), proving it
 // really comes from our registered application. The key lives ONLY in Vercel's environment
@@ -86,6 +88,19 @@ async function ebRequest(path, options = {}) {
         throw error;
     }
     return data;
+}
+
+// --- Ending a connection ("Delete my account") ---
+// DELETE /sessions/{session_id}. Enable Banking's reference: "Delete session by session ID. PSU's
+// bank consent will be closed automatically if possible". So the bank access ends now instead of
+// when its 89 days run out. A session that's already gone (404) counts as ended.
+export async function endConnection({ connection }) {
+    if (!connection || !connection.session_id) return;
+    try {
+        await ebRequest('/sessions/' + encodeURIComponent(connection.session_id), { method: 'DELETE' });
+    } catch (error) {
+        if (error.status !== 404) throw error;
+    }
 }
 
 // --- The bank list (personal accounts only; Isar isn't a business tool yet) ---

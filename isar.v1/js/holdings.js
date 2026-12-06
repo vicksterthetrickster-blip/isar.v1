@@ -94,6 +94,7 @@ function revalueHoldings() {
         const total = holdingsTotal(account.holdings, account.currency);
         if (total === account.balance) return;
         account.balance = total;
+        account.balanceAt = Date.now();         // "Updated just now" (U1): its value was worked out again
         if (account.userLinked) { recordBalanceToday(account); changed = true; }
     });
     if (changed) saveLinkedAccounts();
@@ -222,17 +223,13 @@ async function fetchSharePrices() {
 
 
 // --- Formatting ---
-function formatQuantity(quantity) {
-    return quantity.toLocaleString('en-US', { maximumFractionDigits: 8 });
-}
-
 // Prices under 1 (small coins) keep more decimals: "$0.1234 USD"
 function formatHoldingPrice(price, code) {
-    return CURRENCY_META[code].symbol + price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: price < 1 ? 4 : 2 }) + ' ' + code;
+    return formatAmount(price, code, false, price < 1 ? 4 : undefined);
 }
 
 function formatGainPct(gain) {
-    return (gain.pct >= 0 ? '▲ ' : '▼ ') + Math.abs(gain.pct).toFixed(1) + '%';
+    return (gain.pct >= 0 ? '▲ ' : '▼ ') + formatPercent(Math.abs(gain.pct));
 }
 
 function priceSourceText(holding) {
@@ -281,10 +278,10 @@ function renderAccountHoldings(account) {
     const share = value => owned > 0 && value > 0 ? value / owned * 100 : 0;
 
     el.innerHTML =
-        '<div class="holdings-head"><span>Holdings · ' + rows.length + '</span><span>' + formatAmount(total, code, true) + '</span></div>' +
+        '<div class="holdings-head"><span>Holdings · ' + rows.length + '</span><span class="amount">' + formatAmount(total, code, true) + '</span></div>' +
         (byKind.length > 1
             ? '<div class="alloc-bar">' + byKind.map(k => '<span style="flex-grow: ' + share(k.value).toFixed(2) + '; background: ' + HOLDING_KINDS[k.kind].color + ';"></span>').join('') + '</div>' +
-              '<div class="alloc-legend">' + byKind.map(k => '<span><i style="background: ' + HOLDING_KINDS[k.kind].color + ';"></i>' + HOLDING_KINDS[k.kind].plural + ' ' + share(k.value).toFixed(0) + '%</span>').join('') + '</div>'
+              '<div class="alloc-legend">' + byKind.map(k => '<span><i style="background: ' + HOLDING_KINDS[k.kind].color + ';"></i>' + HOLDING_KINDS[k.kind].plural + ' ' + formatPercent(share(k.value), { decimals: 0 }) + '</span>').join('') + '</div>'
             : '') +
         '<div>' + rows.map(r => holdingRowHTML(r.holding, r.value, code, share(r.value))).join('') + '</div>' +
         addButton +
@@ -302,7 +299,7 @@ function holdingRowHTML(holding, value, code, sharePct) {
         '<span class="holding-name"><span>' + escapeHTML(holding.name || holding.symbol) + '</span><small>' + detail + '</small></span>' +
         '<span class="holding-value">' + (holding.currency === code ? '' : '≈ ') + formatAmount(value, code, true) +
             (gain ? '<small class="' + (gain.pct >= 0 ? 'up' : 'down') + '">' + formatGainPct(gain) + '</small>'
-                : owed ? '<small class="down">owed</small>' : '<small>' + sharePct.toFixed(1) + '%</small>') +
+                : owed ? '<small class="down">owed</small>' : '<small>' + formatPercent(sharePct) + '</small>') +
         '</span>' +
     '</button>';
 }
@@ -335,7 +332,6 @@ function openHolding(id) {
     const owned = account.holdings.filter(h => !isOwedHolding(h)).reduce((sum, h) => sum + holdingValueIn(h, account.currency), 0);
     const owed = isOwedHolding(holding);
     const share = !owed && owned > 0 ? holdingValueIn(holding, account.currency) / owned * 100 : 0;
-    const gainSign = gain && gain.amount >= 0 ? '+' : '';
 
     openInfoScreen(holding.symbol,
         '<div class="tx-hero">' +
@@ -346,16 +342,16 @@ function openHolding(id) {
         '<div class="settings-group">' +
             infoRowHTML('Type', HOLDING_KINDS[holding.kind].label) +
             (cash ? '' : infoRowHTML('Quantity', formatQuantity(holding.quantity))) +
-            (cash ? '' : infoRowHTML('Price', formatHoldingPrice(holding.price, holding.currency))) +
+            (cash ? '' : infoRowHTML('Price', formatHoldingPrice(holding.price, holding.currency), true)) +
             (cash ? '' : infoRowHTML('Price from', priceSourceText(holding))) +
-            (holding.currency === account.currency ? '' : infoRowHTML('In ' + account.currency, '≈ ' + formatAmount(holdingValueIn(holding, account.currency), account.currency, true))) +
-            (owed ? infoRowHTML('Counts as', 'Money owed, taken off the account\'s value') : infoRowHTML('Share of account', share.toFixed(1) + '%')) +
+            (holding.currency === account.currency ? '' : infoRowHTML('In ' + account.currency, '≈ ' + formatAmount(holdingValueIn(holding, account.currency), account.currency, true), true)) +
+            (owed ? infoRowHTML('Counts as', 'Money owed, taken off the account\'s value') : infoRowHTML('Share of account', formatPercent(share))) +
             infoRowHTML('Account', account.name) +
         '</div>' +
         (gain
             ? '<div><div class="section-label">Since you bought it</div><div class="settings-group">' +
-                infoRowHTML('You paid', formatAmount(holding.costBasis, holding.currency, true)) +
-                infoRowHTML('Gain', gainSign + formatAmount(gain.amount, holding.currency, true) + ' (' + gainSign + gain.pct.toFixed(1) + '%)') +
+                infoRowHTML('You paid', formatAmount(holding.costBasis, holding.currency, true), true) +
+                infoRowHTML('Gain', formatAmount(gain.amount, holding.currency, true, undefined, 'always') + ' (' + formatPercent(gain.pct, { sign: 'always' }) + ')', true) +
               '</div></div>'
             : '') +
         (canEditHoldings(account)
