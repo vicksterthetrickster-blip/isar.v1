@@ -56,7 +56,7 @@ Run it before every commit. The tools live outside this folder so Vercel never d
 | `js/setup.js` | First-run setup after creating an account |
 | `js/main.js` | Tab switching and start-up (must load last) |
 | `api/` | The server (Vercel): bank providers, sign-in checks. See the files' own comments |
-| `vercel.json` | Server region (Frankfurt) and security headers (CSP) |
+| `vercel.json` | Server region (Frankfurt), security headers (CSP) and the once-a-day job (`crons`: `api/cron-daily.js`) |
 
 ## Rules to keep it working
 
@@ -73,7 +73,8 @@ Run it before every commit. The tools live outside this folder so Vercel never d
   (`storage.js`), set `SAVED.yourThing = ...`, then call `saveData()`.
 - **New outside address** (API, CDN)? Add it to the Content-Security-Policy in `vercel.json`.
 - **Every server endpoint calls `requireUser`**, and owner-only providers are only used through
-  `api/_providers.js`. `npm run check` fails otherwise.
+  `api/_providers.js`. Scheduled endpoints (`api/cron-*.js`) call `requireCron` instead, and only
+  they may use `api/_service-role.js` (the database with the master key). `npm run check` fails otherwise.
 - **Clear saved data:** at the bottom of the Add tab (clears the signed-in person's data, on every device).
 - **Sample data vs your own data:** Account → Preferences → "Show sample data". Off = only the
   accounts you added (sample accounts and made-up history are hidden, not deleted).

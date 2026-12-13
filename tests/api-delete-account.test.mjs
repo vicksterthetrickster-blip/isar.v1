@@ -4,7 +4,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import handler, { USER_TABLES } from '../isar.v1/api/delete-account.js';
-import { serviceKeyProblems, SERVICE_KEY_FILE } from '../tools/check-api-auth.mjs';
+import { serviceKeyProblems, SERVICE_KEY_FILES } from '../tools/check-api-auth.mjs';
 import { mockFetch, json, supabaseUsers, fakeRequest, fakeResponse, quietLogs, setEnableBankingKeys } from './helpers/api.mjs';
 
 const ME = '11111111-2222-4333-8444-555555555555';
@@ -185,8 +185,11 @@ test('U7: a failed sign-in delete says so; an already-deleted one (404) counts a
     assert.equal((await call(deleteRequest())).statusCode, 200);
 });
 
-test('U7: only api/' + SERVICE_KEY_FILE + ' may name the service-role key, never the browser', () => {
-    assert.deepEqual(serviceKeyProblems({ ['api/' + SERVICE_KEY_FILE]: 'process.env.SUPABASE_SERVICE_ROLE_KEY' }), []);
+test('U7: only ' + SERVICE_KEY_FILES.join(' and ') + ' may name the service-role key, never the browser', () => {
+    for (const file of SERVICE_KEY_FILES) {
+        assert.deepEqual(serviceKeyProblems({ ['api/' + file]: 'process.env.SUPABASE_SERVICE_ROLE_KEY' }), []);
+    }
+    assert.equal(serviceKeyProblems({ 'api/cron-daily.js': 'process.env.SUPABASE_SERVICE_ROLE_KEY' }).length, 1);
     assert.equal(serviceKeyProblems({ 'api/bank-sync.js': 'process.env.SUPABASE_SERVICE_ROLE_KEY' }).length, 1);
     assert.equal(serviceKeyProblems({ 'js/cloud.js': 'const key = "service_role"' }).length, 1);
     assert.equal(serviceKeyProblems({ 'index.html': '<script>SUPABASE_SERVICE_ROLE_KEY</script>' }).length, 1);

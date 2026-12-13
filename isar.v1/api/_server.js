@@ -4,6 +4,7 @@
 //   requireUser() / findUser()          is this request from a signed-in Isar person?
 //   publicMessage() / userError()       what the browser is told when something fails
 //   isOwner()                           is this the owner (for owner-only providers)?
+//   requireCron()                       is this Vercel's daily scheduler (api/cron-*.js)?
 //   appUrl()                            the app's own address, for the bank to send people back to
 //   saveRowAsUser() / readRowsAsUser()  the database, AS that person (no master key exists)
 //   updateRowAsUser()                   changes one of that person's own rows
@@ -71,6 +72,33 @@ export async function requireUser(request, response, signInMessage = 'Sign in to
     }
 }
 
+// --- Scheduled jobs (Vercel Cron) ---
+// A scheduled endpoint (api/cron-*.js) has no signed-in person. Instead, Vercel sends
+// "Authorization: Bearer <CRON_SECRET>" with every scheduled call, where CRON_SECRET is a long
+// random value set in Vercel only. This lets the call through only when that matches:
+//   - no CRON_SECRET set (or a short one) = nobody gets through ("fail closed"), and
+//   - the comparison takes the same time whatever is sent (both sides are hashed to the same
+//     length first, then timingSafeEqual), so the secret can't be guessed one letter at a time.
+// Every api/cron-*.js file must call this first (tools/check-api-auth.mjs checks).
+//   if (!requireCron(request, response)) return;
+const CRON_SECRET_MIN_LENGTH = 32;
+
+export function requireCron(request, response) {
+    const secret = String(process.env.CRON_SECRET || '');
+    if (secret.length < CRON_SECRET_MIN_LENGTH) {
+        console.error('[isar cron] CRON_SECRET is missing or shorter than ' + CRON_SECRET_MIN_LENGTH + ' characters in Vercel, so the job refused to run.');
+        response.status(503).json({ ok: false, error: 'Not configured.' });
+        return false;
+    }
+    const given = createHash('sha256').update(String(request.headers.authorization || '')).digest();
+    const expected = createHash('sha256').update('Bearer ' + secret).digest();
+    if (!timingSafeEqual(given, expected)) {
+        response.status(401).json({ ok: false, error: 'Unauthorized.' });
+        return false;
+    }
+    return true;
+}
+
 // --- What the browser is told when something fails ---
 // The full detail (provider replies, database errors) is logged here on the server, in
 // Vercel's logs. The browser gets a plain, fixed message, unless the error was made for the
@@ -78,6 +106,15 @@ export async function requireUser(request, response, signInMessage = 'Sign in to
 export function publicMessage(error, fallback, context = 'request') {
     console.error('[isar api] ' + context + ' failed:', error);
     return error && error.expose ? error.message : fallback;
+}
+
+// What kind of failure, for logs that must not hold anyone's data (the daily job, and provider
+// code it reaches): the error's type, HTTP status, short code and cause, e.g. "Error 429" or
+// "Error TimeoutError". Never its message or a reply's text: those can name a bank, an account
+// or a person. tests/cron-daily.test.mjs checks provider files log nothing else.
+export function errorKind(error) {
+    if (!error) return 'unknown';
+    return [error.name || 'Error', error.status, error.code, error.cause && error.cause.name].filter(Boolean).join(' ');
 }
 
 // An error whose message is meant for the person (safe to show, no internals).
@@ -121,8 +158,9 @@ export function appUrl(request) {
 }
 
 // --- Talking to the database AS THE PERSON, never as an admin ---
-// This is the heart of keeping bank connections private. The server has NO master key for
-// the database. When it saves or reads a row it forwards the person's own sign-in pass, so
+// This is the heart of keeping bank connections private. Endpoints a person calls never use a
+// master key for the database (only the daily job, through _service-role.js, and the sign-in
+// delete in delete-account.js do). When it saves or reads a row it forwards the person's own sign-in pass, so
 // Supabase applies the same "you can only touch your own rows" rules it applies in the app.
 // A bug here can't leak someone else's connections: the database itself refuses.
 function userHeaders(request) {

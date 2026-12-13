@@ -5,9 +5,10 @@
 // Saved in SAVED.snapshots (localStorage). Opening the app several times in one
 // day overwrites that day's snapshot, so each day keeps its latest numbers.
 //
-// With real bank connections, the backend would record these instead (once a day
-// after syncing with the bank, even when the app is closed) and the app would load
-// them from the server in this same shape.
+// Isar's server also records one a day for connected banks, even when the app is closed
+// (api/cron-daily.js, table daily_snapshots). cloud.js loads those rows and
+// mergeServerSnapshots below adds them as snapshots of this same shape, for days this device
+// has none of its own.
 
 // Today's (or any date's) record, built from live ACCOUNTS balances and current rates.
 // `ratesDate` says which ECB day those rates are from (null = the built-in backup rates), so a
@@ -55,6 +56,36 @@ function recordDailySnapshot() {
     else list.push(snapshot);
     SAVED.snapshots = pruneSnapshots(SAVED.snapshots);
     saveData();
+}
+
+// --- Daily snapshots recorded by Isar's server (api/cron-daily.js) ---
+// A server row only has the connected banks' balances: { day, balances: { accountId: balance } },
+// with the same account ids the app uses. It has no exchange rates (the server has none), so
+// `ratesDate: null` lets repairSnapshotRates fill in that day's ECB rates; until then the graph
+// uses the saved rate history (history.js). Accounts it doesn't list (ones you added yourself, or
+// a bank that couldn't be read that day) take their balance from their own history, as usual.
+// Returns null for a row that can't be used safely.
+function snapshotFromServerRow(row) {
+    if (!row || typeof row.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.day)) return null;
+    if (!row.balances || typeof row.balances !== 'object' || Array.isArray(row.balances)) return null;
+    const balances = {};
+    Object.keys(row.balances).forEach(id => {
+        const balance = row.balances[id];
+        if (typeof balance === 'number' && Number.isFinite(balance)) balances[id] = balance;
+    });
+    if (!Object.keys(balances).length) return null;
+    return { date: row.day, balances: balances, rates: {}, ratesDate: null };
+}
+
+// Adds the server's days to the saved snapshots, combined by date (mergeByKey, cloud.js). A day
+// this device already has a snapshot for keeps its own: it has every account and that day's
+// rates. Days after `today` are left out, so today's snapshot stays the last one
+// (recordDailySnapshot relies on that). Returns the new list, or null if nothing was added.
+function mergeServerSnapshots(saved, rows, today) {
+    const fromServer = rows.map(snapshotFromServerRow).filter(s => s && s.date <= today);
+    const merged = mergeByKey(fromServer, saved, s => s.date)
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    return merged.length > saved.length ? merged : null;
 }
 
 // Without this, one snapshot a day grows forever: thousands of records saved on the phone

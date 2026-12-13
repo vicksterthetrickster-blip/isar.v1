@@ -21,7 +21,7 @@
 // sends you back to Isar with ?status=SUCCESS&connection_id=… and the signed ticket.
 
 import { createHmac } from 'crypto';
-import { userError } from './_server.js';
+import { userError, errorKind } from './_server.js';
 
 const ST_BASE = 'https://api.snaptrade.com';
 const REQUEST_TIMEOUT_MS = 15000;
@@ -275,7 +275,7 @@ export async function getBalance({ account }) {
         held = await holdingsOf(found.id);
     } catch (e) {
         if (!Number.isFinite(value)) throw e;        // no holdings and no value: nothing to show
-        console.error('[isar api] SnapTrade holdings failed:', e);
+        console.error('[isar api] SnapTrade holdings failed:', errorKind(e));     // the kind only: SnapTrade's reply can name accounts
         held.skipped = ['Holdings couldn\'t be read (' + (e.expose ? e.message : 'SnapTrade didn\'t answer') + ')'];
     }
     if (!Number.isFinite(value) && !(held.holdings && held.holdings.length)) {

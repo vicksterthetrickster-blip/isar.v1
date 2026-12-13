@@ -188,7 +188,8 @@ async function requireSessionAccount(connection, account, request) {
     const session = await sessionAccounts(String(sessionId), request);
     if (ENDED_SESSION.has(String(session.status || '').toUpperCase())) throw userError('consent_expired', { status: 403 });
     if (!session.uids.has(account.uid)) {
-        console.error('[isar api] refused Enable Banking account not in its session:', { connection: connection.id, uid: account.uid });
+        // Logged without any id: the daily job reaches this too, and its logs hold no account ids.
+        console.error('[isar api] refused an Enable Banking account that is not in its session (row edited by hand?)');
         throw userError('That account isn\'t part of this bank connection. Connect the bank again.', { status: 403, code: 'account_not_in_session' });
     }
 }

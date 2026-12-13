@@ -151,7 +151,54 @@ function startCloudSync() {
     if (!CLOUD_META_KEY) return Promise.resolve();
     window.addEventListener('online', keepCloudInSync);
     document.addEventListener('visibilitychange', () => { if (document.hidden) flushCloudUpload(); });
-    return syncWithCloud();
+    const check = syncWithCloud();
+    // After the comparison, so a newer online copy can't replace what this adds.
+    check.then(() => loadServerSnapshots()).catch(e => console.warn('Could not add the server\'s daily balances:', e));
+    return check;
+}
+
+// --- Daily balances recorded by Isar's server while the app was closed ---
+// api/cron-daily.js saves one row a day per person in `daily_snapshots`. The database lets you
+// read only your own rows, and nobody but Isar's server can write them. Once the comparison with
+// the online copy is done, the days this device hasn't seen yet are loaded and merged by date
+// with its own snapshots (mergeServerSnapshots, snapshots.js). They're then saved and uploaded
+// like any other snapshot.
+// `cloudMeta.serverSnapshotsDay` remembers the newest day loaded, so the next start only asks
+// for newer ones; the first time, it asks for as far back as the graph keeps daily detail.
+// Returns true when the graph got new days.
+const SERVER_SNAPSHOT_TABLE = 'daily_snapshots';
+
+async function loadServerSnapshots() {
+    if (!usesCloud() || !cloudReady || cloudPaused) return false;
+    const today = localISODate(new Date());
+    const start = new Date();
+    start.setDate(start.getDate() - SNAPSHOT_DAILY_DAYS);
+    const since = cloudMeta.serverSnapshotsDay || localISODate(start);
+    let rows;
+    try {
+        const { data, error } = await SUPABASE_CLIENT.from(SERVER_SNAPSHOT_TABLE).select('day, balances').gte('day', since).order('day');
+        if (error) throw error;
+        rows = Array.isArray(data) ? data : [];
+    } catch (e) {
+        // Not shown: the graph still works from this device's own snapshots. Tried again next start.
+        console.warn('Could not load the daily balances saved by Isar\'s server; trying again next time.', e);
+        return false;
+    }
+    if (!cloudReady || cloudPaused) return false;          // a clear or delete started meanwhile
+    const merged = mergeServerSnapshots(SAVED.snapshots, rows, today);
+    if (merged) {
+        SAVED.snapshots = pruneSnapshots(merged);
+        saveData();
+        repairSnapshotRates();
+        renderGraph();
+        refreshActiveTab();
+    }
+    const newest = rows.reduce((day, row) => (row && typeof row.day === 'string' && row.day > day ? row.day : day), '');
+    if (newest && newest > (cloudMeta.serverSnapshotsDay || '')) {
+        cloudMeta.serverSnapshotsDay = newest;
+        writeCloudMeta();
+    }
+    return !!merged;
 }
 
 // Anything that adds accounts by itself (bank sync) must wait for this first. Otherwise an

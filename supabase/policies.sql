@@ -17,11 +17,19 @@
 -- user_id is their own id (auth.uid()). Nobody (not even Isar's server) has a master key:
 -- the server talks to the database with the person's own sign-in pass (api/_server.js), so
 -- these rules are what keep one person's bank connections and money data from another.
+-- (Two server-only exceptions use the service-role key, kept in Vercel only: deleting a sign-in in
+-- api/delete-account.js, and the once-a-day job api/cron-daily.js, which reads bank_connections
+-- and writes the separate daily_snapshots table. That table's rules are in
+-- supabase/migrations/20261213000000_daily_snapshots.sql: read own rows only, server-only writes.)
+-- Limits on how many bank_connections rows one person can add, and how big each can be, are in
+-- supabase/migrations/20261213000100_daily_job_limits.sql (added on top; the policies here are unchanged).
 --
 -- Who uses what:
 --   bank_connections  api/bank-complete.js  insert, read (id, provider, session_id, bank_name), update
 --                     api/bank-sync.js      read (*), update (accounts)
 --                     api/bank-transactions.js, api/bank-raw.js   read (*)
+--                     api/cron-daily.js     read (id, user_id, provider, session_id, accounts, valid_until)
+--                                           of EVERY row, with the service-role key, once a day
 --   user_data         js/cloud.js           upsert (insert or update) and read of the person's one row
 --                     js/connect.js         delete of the person's row ("delete my data")
 

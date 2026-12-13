@@ -18,6 +18,8 @@
 //   ISAR_STATE_SECRET                                    (signs the bank "state" ticket)
 //   ISAR_APP_URL                                         (the app's address banks send people back to)
 //   PRICE_API_KEY                                        (share and ETF prices)
+//   CRON_SECRET                                          (lets only Vercel's scheduler run api/cron-daily.js)
+//   plus the Supabase service-role key that delete-account.js and _service-role.js read
 
 import { findUser, isOwner } from './_server.js';
 
@@ -47,7 +49,8 @@ export default async function handler(request, response) {
                     ownerSet: true,
                     stateSecret: !!process.env.ISAR_STATE_SECRET,
                     appUrl: !!process.env.ISAR_APP_URL,
-                    prices: !!process.env.PRICE_API_KEY
+                    prices: !!process.env.PRICE_API_KEY,
+                    cronSecret: String(process.env.CRON_SECRET || '').length >= 32     // the daily job runs only with one this long
                 };
             }
         }

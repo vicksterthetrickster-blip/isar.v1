@@ -39,12 +39,13 @@ function acceptTypedConfirm() {
 
 // --- Download my data ---
 // One JSON file with everything Isar keeps for you: your details, settings, accounts (with their
-// history and transactions), daily snapshots and, for a real account, the bank connections Isar's
-// server keeps. The provider's own session reference is left out: it's a key to the bank
-// connection, not information about you.
+// history and transactions), daily snapshots and, for a real account, the bank connections and
+// the daily balances (daily_snapshots, api/cron-daily.js) Isar's server keeps. The provider's own
+// session reference is left out: it's a key to the bank connection, not information about you.
 const EXPORT_CONNECTION_COLUMNS = 'provider, bank_name, bank_country, accounts, valid_until, created_at';
+const EXPORT_DAILY_COLUMNS = 'day, balances, totals, accounts_read, accounts_failed, needs_reapproval, created_at';
 
-function buildDataExport(now, bankConnections) {
+function buildDataExport(now, bankConnections, serverDailyBalances) {
     return {
         exportedAt: new Date(now).toISOString(),
         app: 'Isar',
@@ -54,26 +55,32 @@ function buildDataExport(now, bankConnections) {
         displayCurrency: SAVED.displayCurrency,
         accounts: accountsForSaving(),
         snapshots: SAVED.snapshots,
-        bankConnections: bankConnections
+        bankConnections: bankConnections,
+        serverDailyBalances: serverDailyBalances
     };
 }
 
-async function readMyBankConnections() {
+// One of your own tables, for the export (the database only hands over your own rows).
+async function readMyRows(table, columns, what) {
     const session = getSession();
     if (!session || session.demo) return [];
     if (!SUPABASE_CLIENT) return 'Couldn\'t be read: offline';
     try {
-        const { data, error } = await SUPABASE_CLIENT.from('bank_connections').select(EXPORT_CONNECTION_COLUMNS);
+        const { data, error } = await SUPABASE_CLIENT.from(table).select(columns);
         if (error) throw error;
         return data || [];
     } catch (e) {
-        console.warn('Could not read bank connections for the export:', e);
+        console.warn('Could not read ' + what + ' for the export:', e);
         return 'Couldn\'t be read: check your connection and download again';
     }
 }
 
 async function downloadMyData() {
-    const data = buildDataExport(Date.now(), await readMyBankConnections());
+    const [connections, daily] = await Promise.all([
+        readMyRows('bank_connections', EXPORT_CONNECTION_COLUMNS, 'bank connections'),
+        readMyRows(SERVER_SNAPSHOT_TABLE, EXPORT_DAILY_COLUMNS, 'daily balances')
+    ]);
+    const data = buildDataExport(Date.now(), connections, daily);
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -83,7 +90,8 @@ async function downloadMyData() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(typeof data.bankConnections === 'string' ? 'Downloaded, without your bank connections (offline)' : 'Your data is downloading');
+    showToast(typeof data.bankConnections === 'string' || typeof data.serverDailyBalances === 'string'
+        ? 'Downloaded, without what\'s saved online (offline)' : 'Your data is downloading');
 }
 
 // --- Clear saved data ---
@@ -93,7 +101,7 @@ async function downloadMyData() {
 function resetSavedData() {
     const real = getSession() && !getSession().demo;
     showTypedConfirm('Clear all saved data?',
-        real ? 'Accounts, history and settings are deleted from your Isar account, on every device. Your sign-in stays. This can\'t be undone.'
+        real ? 'Accounts, history and settings are deleted from your Isar account, on every device. Your sign-in, your bank connections and the daily balances Isar\'s server records for them stay (Delete my account removes those). This can\'t be undone.'
              : 'Linked banks, history and settings go back to the defaults.',
         'Clear', async () => {
         if (real) {

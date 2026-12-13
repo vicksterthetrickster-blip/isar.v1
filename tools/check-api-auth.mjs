@@ -7,7 +7,13 @@
 //      _provider-*.js file directly. _providers.js is where the owner-only gate is applied, so a
 //      direct import would skip it.
 //   3. The Supabase service-role key (a master key that ignores the "own rows only" rules) is
-//      named in ONE server file only, SERVICE_KEY_FILE, and never in the browser code.
+//      named only in SERVICE_KEY_FILES (two server files), and never in the browser code.
+//   4. A scheduled endpoint (api/cron-*.js, run by Vercel Cron with nobody signed in) calls
+//      requireCron(...) instead of requireUser, and _service-role.js (the database with the
+//      master key) is imported by scheduled endpoints only. This one is checked in EVERY api file,
+//      helpers ("_" files) included, so a helper can't import it and hand it on to an endpoint a
+//      person can call. (delete-account.js doesn't import it: it reads the key itself, for one
+//      admin call, and is allowed to by SERVICE_KEY_FILES.)
 //
 // Run: node tools/check-api-auth.mjs
 
@@ -23,23 +29,47 @@ export const PUBLIC_ENDPOINTS = {
     'status.js': 'The health check. It only reads who is calling (findUser) to decide what to show.'
 };
 
-// The only file allowed to read the service-role key, and what it may do with it.
-export const SERVICE_KEY_FILE = 'delete-account.js';
-const SERVICE_KEY = /SUPABASE_SERVICE_ROLE_KEY|service_role/;
+// The only files allowed to read the service-role key:
+//   delete-account.js   only for DELETE /auth/v1/admin/users/<the caller's own id>
+//   _service-role.js    the daily job's database access (writes daily_snapshots only)
+export const SERVICE_KEY_FILES = ['delete-account.js', '_service-role.js'];
+// Names of server-only secrets. None may ever appear in the browser code; the service-role key
+// may appear only in SERVICE_KEY_FILES. (sb_secret_ is how Supabase's newer secret keys start.)
+const SERVICE_KEY = /SUPABASE_SERVICE_ROLE_KEY|service_role|sb_secret_/;
+const BROWSER_SECRETS = /SUPABASE_SERVICE_ROLE_KEY|service_role|sb_secret_|CRON_SECRET/;
 
 // `files`: { 'api/x.js': text, 'js/y.js': text, 'index.html': text }
 export function serviceKeyProblems(files) {
+    const allowed = new Set(SERVICE_KEY_FILES.map(f => 'api/' + f));
     return Object.keys(files)
-        .filter(name => name !== 'api/' + SERVICE_KEY_FILE && SERVICE_KEY.test(files[name]))
-        .map(name => name + ': names the Supabase service-role key. Only api/' + SERVICE_KEY_FILE + ' may use it, and never the browser code.');
+        .filter(name => !allowed.has(name) && (name.startsWith('api/') ? SERVICE_KEY : BROWSER_SECRETS).test(files[name]))
+        .map(name => name + ': names a server-only secret (the Supabase service-role key or CRON_SECRET). Only ' +
+            SERVICE_KEY_FILES.map(f => 'api/' + f).join(' and ') + ' may use the service-role key, and the browser code may name neither.');
+}
+
+const isCron = file => /^cron-[a-z0-9-]+\.js$/.test(file);
+const withoutComments = text => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+// Rule 4's import half, for any api file (endpoints and "_" helpers alike).
+export function serviceRoleImportProblems(file, text) {
+    const code = withoutComments(text);
+    const imports = /from\s+['"]\.\/_service-role(\.js)?['"]/.test(code) || /import\s*\(\s*['"]\.\/_service-role/.test(code);
+    return imports && !isCron(file)
+        ? [file + ': imports _service-role.js (the database with the master key). Only scheduled endpoints (cron-*.js) may; anything else must use the *AsUser helpers in _server.js.']
+        : [];
 }
 
 export function problemsIn(file, text) {
     const problems = [];
-    const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');   // ignore comments
-    if (!Object.hasOwn(PUBLIC_ENDPOINTS, file) && !/\brequireUser\s*\(/.test(code)) {
+    const code = withoutComments(text);
+    if (isCron(file)) {
+        if (!/\brequireCron\s*\(\s*request\s*,\s*response\s*\)/.test(code)) {
+            problems.push(file + ': is a scheduled endpoint (cron-*.js) but never calls requireCron(request, response). It must check the CRON_SECRET before doing anything.');
+        }
+    } else if (!Object.hasOwn(PUBLIC_ENDPOINTS, file) && !/\brequireUser\s*\(/.test(code)) {
         problems.push(file + ': never calls requireUser(request, response). Every endpoint that touches someone\'s data must check the sign-in first (or be added to PUBLIC_ENDPOINTS in tools/check-api-auth.mjs with a reason).');
     }
+    problems.push(...serviceRoleImportProblems(file, text));
     if (/from\s+['"]\.\/_provider-[^'"]+['"]/.test(code) || /import\s*\(\s*['"]\.\/_provider-/.test(code)) {
         problems.push(file + ': imports a _provider-*.js file directly. Use getProvider / providerOf from _providers.js, which applies the owner-only gate.');
     }
@@ -54,6 +84,8 @@ function main() {
     readdirSync(API).filter(f => f.endsWith('.js')).forEach(f => { everyFile['api/' + f] = readFileSync(join(API, f), 'utf8'); });
     readdirSync(join(APP, 'js')).filter(f => f.endsWith('.js')).forEach(f => { everyFile['js/' + f] = readFileSync(join(APP, 'js', f), 'utf8'); });
     ['index.html', 'sw.js'].forEach(f => { try { everyFile[f] = readFileSync(join(APP, f), 'utf8'); } catch (e) { /* not there */ } });
+    readdirSync(API).filter(f => f.startsWith('_') && f.endsWith('.js'))
+        .forEach(f => problems.push(...serviceRoleImportProblems(f, everyFile['api/' + f])));
     problems.push(...serviceKeyProblems(everyFile));
     for (const listed of Object.keys(PUBLIC_ENDPOINTS)) {
         if (!endpoints.includes(listed)) problems.push(listed + ': is on the PUBLIC list but no longer exists. Remove it from the list.');
