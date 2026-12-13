@@ -2,55 +2,56 @@
 
 // --- Performance detail screen ---
 
-// Statistics for a set of graph points, all computed from the data itself:
-//  - step changes are the $ and % move between each consecutive pair of snapshots
-//  - volatility is the standard deviation of those step % changes
-//  - drawdown is the largest peak-to-trough decline at any point in the window
+// Statistics for a set of graph points, all computed from the data itself, in MONEY, not %
+// (13 Dec). Net worth moves mostly because money is paid in and spent, not because it "performs":
+// a pay-in onto a near-empty account showed as +2112 %, and the % stats said nothing useful.
+//  - step changes are the $ move between each consecutive pair of snapshots
+//  - the typical swing is the standard deviation of those $ moves
+//  - drawdown is the largest $ fall from a high point at any point in the window
 function computeStepStats(points) {
     if (points.length < 2) return null;
     const steps = [];
     for (let i = 1; i < points.length; i++) {
         const prev = points[i - 1], cur = points[i];
-        const pct = percentChange(prev.value, cur.value);
-        if (pct === null) continue;
-        steps.push({ t: cur.t, amount: cur.value - prev.value, pct: pct });
+        const amount = cur.value - prev.value;
+        if (!isFinite(amount)) continue;
+        steps.push({ t: cur.t, amount: amount });
     }
     if (!steps.length) return null;
 
-    const best = steps.reduce((a, b) => (b.pct > a.pct ? b : a));
-    const worst = steps.reduce((a, b) => (b.pct < a.pct ? b : a));
+    const best = steps.reduce((a, b) => (b.amount > a.amount ? b : a));
+    const worst = steps.reduce((a, b) => (b.amount < a.amount ? b : a));
     const up = steps.filter(s => s.amount > 0).length;
     const down = steps.filter(s => s.amount < 0).length;
 
-    const mean = steps.reduce((s, x) => s + x.pct, 0) / steps.length;
-    const variance = steps.reduce((s, x) => s + (x.pct - mean) ** 2, 0) / steps.length;
-    const volatilityPct = Math.sqrt(variance);
+    const mean = steps.reduce((s, x) => s + x.amount, 0) / steps.length;
+    const variance = steps.reduce((s, x) => s + (x.amount - mean) ** 2, 0) / steps.length;
+    const swing = Math.sqrt(variance);
 
-    return { best, worst, up, down, flat: steps.length - up - down, volatilityPct };
+    return { best, worst, up, down, flat: steps.length - up - down, swing };
 }
 
-// Largest peak-to-trough decline within the window, with the dates it ran between.
+// Largest fall in money from a high point within the window, with the dates it ran between.
 function computeDrawdown(points) {
     if (points.length < 2) return null;
     let peak = points[0], worst = null;
     for (const p of points) {
         if (p.value > peak.value) peak = p;
-        const drawdownPct = percentChange(peak.value, p.value) || 0;
-        if (!worst || drawdownPct < worst.pct) worst = { pct: drawdownPct, peak, trough: p };
+        const fall = p.value - peak.value;
+        if (!worst || fall < worst.amount) worst = { amount: fall, peak, trough: p };
     }
-    return worst && worst.pct < 0 ? worst : null;
+    return worst && worst.amount < 0 ? worst : null;
 }
 
-// Compound annual growth rate implied by the window, using the ACTUAL elapsed time
-// between the first and last point (records are not evenly spaced).
-function computeAnnualized(points) {
+// The average change per month over the window, using the ACTUAL elapsed time between the first
+// and last point (records are not evenly spaced). It replaced a yearly growth %, which compounded
+// pay-ins and spending as if they were returns (−99.8 % a year on a real cash account).
+function computeMonthlyChange(points) {
     if (points.length < 2) return null;
     const first = points[0], last = points[points.length - 1];
     const days = (last.t - first.t) / 864e5;
-    // Compounding only means something when both ends are positive (a negative total has no
-    // yearly growth rate, and a power of a negative number isn't a number at all).
-    if (days < 1 || first.value <= 0 || last.value <= 0) return null;
-    return (Math.pow(last.value / first.value, 365 / days) - 1) * 100;
+    if (days < 1) return null;
+    return (last.value - first.value) / (days / (365.25 / 12));
 }
 
 // Each account's $ change over the window, valued in `code` at each end's own rates.
@@ -126,7 +127,7 @@ function renderPerfStats(points) {
     const base = points.map(p => ({ t: p.t, value: p.lfl }));
     const steps = computeStepStats(base);
     const drawdown = computeDrawdown(base);
-    const annualized = computeAnnualized(base);
+    const monthly = computeMonthlyChange(base);
 
     const bestV = document.getElementById('perf-best-value'), bestS = document.getElementById('perf-best-sub');
     const worstV = document.getElementById('perf-worst-value'), worstS = document.getElementById('perf-worst-sub');
@@ -142,27 +143,27 @@ function renderPerfStats(points) {
         return;
     }
 
-    bestV.innerText = formatPercent(steps.best.pct, { sign: 'always' });
-    bestS.innerText = formatCurrency(steps.best.amount, activeCurrency, { sign: 'always' }) + ' · ' + formatGraphDate(steps.best.t, true);
-    worstV.innerText = formatPercent(steps.worst.pct);
-    worstS.innerText = formatCurrency(steps.worst.amount, activeCurrency, { sign: 'always' }) + ' · ' + formatGraphDate(steps.worst.t, true);
-    volV.innerText = '±' + formatPercent(steps.volatilityPct);
+    bestV.innerText = formatCurrency(steps.best.amount, activeCurrency, { sign: 'always' });
+    bestS.innerText = formatGraphDate(steps.best.t, true);
+    worstV.innerText = formatCurrency(steps.worst.amount, activeCurrency, { sign: 'always' });
+    worstS.innerText = formatGraphDate(steps.worst.t, true);
+    volV.innerText = '±' + formatCurrency(steps.swing, activeCurrency);
     udV.innerText = steps.up + ' / ' + steps.down;
     udS.innerText = steps.flat ? steps.flat + ' unchanged' : 'across ' + (steps.up + steps.down + steps.flat) + ' snapshots';
 
     const ddV = document.getElementById('perf-drawdown-value'), ddS = document.getElementById('perf-drawdown-sub');
     if (drawdown) {
-        ddV.innerText = formatPercent(drawdown.pct);
+        ddV.innerText = formatCurrency(drawdown.amount, activeCurrency, { sign: 'always' });
         ddV.style.color = '#FF4D6D';
         ddS.innerText = formatGraphDate(drawdown.peak.t, true) + ' → ' + formatGraphDate(drawdown.trough.t, true);
     } else {
-        ddV.innerText = formatPercent(0);
+        ddV.innerText = formatCurrency(0, activeCurrency);
         ddV.style.color = '';
         ddS.innerText = 'No decline in this window';
     }
 
-    annV.innerText = formatPercent(annualized, { sign: 'always' });
-    annV.style.color = annualized === null ? '' : (annualized >= 0 ? '#00FF85' : '#FF4D6D');
+    annV.innerText = monthly === null ? '—' : formatCurrency(monthly, activeCurrency, { sign: 'always' });
+    annV.style.color = monthly === null ? '' : (monthly >= 0 ? '#00FF85' : '#FF4D6D');
 }
 
 function perfMoverRowHTML(m) {

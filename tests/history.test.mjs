@@ -76,3 +76,44 @@ test('percentChange measures against the size of the start, and refuses a zero s
     assert.equal(app.percentChange(0, 50), null);
     assert.equal(app.percentChange(null, 50), null);
 });
+
+// --- 13 Dec: the line ends at the last real bank read ---
+
+test('a bank balance not read today: the line ends on the day of its last read, valued at that day\'s rates', () => {
+    const day = n => { const d = new Date(Date.now() - n * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    const app = loadBrowser(APP_FILES, { storage: { 'isar.rateHistory.v1': JSON.stringify({ [day(27)]: { USD: 0.5 } }) } });
+    const read27 = Date.now() - 27 * 864e5;
+    read(app, 'ACCOUNTS').push(
+        { id: 'bank', currency: 'AUD', balance: 300, userLinked: true, bankAccountId: 'u1', historySource: 'bank', balanceAt: read27,
+            history: [{ date: day(40), balance: 500, fromTransactions: true }, { date: day(27), balance: 300 }] },
+        { id: 'cash', currency: 'AUD', balance: 100, userLinked: true, historySource: 'manual',
+            history: [{ date: day(60), balance: 100 }, { date: day(3), balance: 100 }] }
+    );
+    read(app, 'SAVED').snapshots.push({ date: day(1), balances: { bank: 300, cash: 100 }, rates: { AUD: 1 } });   // stale copy
+
+    const records = plain(app.getHistoryRecords());
+    assert.equal(records[records.length - 1].date, day(27));              // no flat line to today
+    assert.deepEqual(records[records.length - 1].balances, { bank: 300, cash: 100 });
+    assert.ok(records.every(r => r.date <= day(27)));
+    assert.equal(records[records.length - 1].rates.USD, 0.5);             // that day's rate, not today's
+});
+
+test('a bank read today, or no bank at all: the line ends today as before', () => {
+    const app = loadBrowser(APP_FILES);
+    const today = app.localISODate(new Date());
+    read(app, 'ACCOUNTS').push({ id: 'bank', currency: 'AUD', balance: 300, userLinked: true, bankAccountId: 'u1', balanceAt: Date.now(),
+        history: [{ date: today, balance: 300 }] });
+    const records = plain(app.getHistoryRecords());
+    assert.equal(records[records.length - 1].date, today);
+});
+
+test('a bank read happening later makes the records rebuild (the end date is in the fingerprint)', () => {
+    const app = loadBrowser(APP_FILES);
+    const today = app.localISODate(new Date());
+    const bank = { id: 'bank', currency: 'AUD', balance: 300, userLinked: true, bankAccountId: 'u1', balanceAt: Date.now() - 5 * 864e5,
+        history: [{ date: app.localISODate(new Date(Date.now() - 5 * 864e5)), balance: 300 }] };
+    read(app, 'ACCOUNTS').push(bank);
+    assert.notEqual(app.getHistoryRecords().slice(-1)[0].date, today);
+    bank.balanceAt = Date.now();                                            // read again, same balance
+    assert.equal(app.getHistoryRecords().slice(-1)[0].date, today);
+});

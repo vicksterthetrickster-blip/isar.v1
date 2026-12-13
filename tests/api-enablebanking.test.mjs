@@ -186,3 +186,9 @@ test('S1: bank-transactions refuses a uid that isn\'t in the session (403)', asy
     assert.equal(res.statusCode, 403);
     assert.equal(net.count('/transactions'), 0);
 });
+
+// --- 13 Dec: each transaction keeps its currency, so the app can tell a mixed list ---
+test('each transaction says its currency (or null when the bank didn\'t)', () => {
+    assert.equal(toIsarTransaction(tx({ credit_debit_indicator: 'DBIT', transaction_amount: { amount: '5.00', currency: 'thb' } }), 0).currency, 'THB');
+    assert.equal(toIsarTransaction(tx({ credit_debit_indicator: 'DBIT', transaction_amount: { amount: '5.00' } }), 0).currency, null);
+});

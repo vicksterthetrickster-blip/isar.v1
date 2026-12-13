@@ -63,13 +63,21 @@ function drawGraph(points, ids, size) {
     return { points, t0, t1, W, H, TOP, BOTTOM, xOf, yOf };
 }
 
-// "[Bank] added" markers for linked accounts that have an addedDate, oldest first.
+// "Added" markers for linked accounts that have an addedDate, oldest first: one per day.
+// Accounts added on the same day share one marker ("9 accounts added"). Connecting a bank brings
+// in all its accounts at once, and one label each stacked into a pile over the line (13 Dec).
 function getAddedMarkers(accounts) {
-    return accounts
-        .filter(a => a.userLinked && a.addedDate)
-        .map(a => ({ t: Date.parse(a.addedDate + 'T00:00:00Z'), label: a.name + ' added' }))
-        .filter(m => !isNaN(m.t))
-        .sort((a, b) => a.t - b.t);
+    const namesByDay = new Map();
+    accounts.filter(a => a.userLinked && a.addedDate).forEach(a => {
+        const t = Date.parse(a.addedDate + 'T00:00:00Z');
+        if (isNaN(t)) return;
+        if (!namesByDay.has(t)) namesByDay.set(t, []);
+        namesByDay.get(t).push(a.name);
+    });
+    return Array.from(namesByDay, ([t, names]) => ({
+        t: t,
+        label: names.length === 1 ? names[0] + ' added' : names.length + ' accounts added'
+    })).sort((a, b) => a.t - b.t);
 }
 
 // Draws a dashed line + label for each marker inside the window `layout` (from drawGraph)

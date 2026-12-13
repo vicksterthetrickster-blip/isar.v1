@@ -123,7 +123,7 @@ function connectedOn10Nov(transactions) {
     return {
         id: 'b1', currency: 'EUR', txCoveredFrom: '2026-10-01',
         history: [{ date: '2026-11-10', balance: 1000 }],
-        transactions: transactions
+        transactions: transactions.map(t => ({ currency: 'EUR', ...t }))     // checked (13 Dec currency rule)
     };
 }
 
@@ -143,7 +143,7 @@ test('F4: a payment booked LATER on the day the balance was read doesn\'t shift 
     assert.deepEqual(plain(acc.anchorDay), { date: '2026-11-10', balance: 1000, total: -5 });
 
     // Next read: a -300 payment that booked that evening, after the balance was read.
-    acc.transactions.push({ id: 't3', date: '2026-11-10', amount: -300 });
+    acc.transactions.push({ id: 't3', date: '2026-11-10', amount: -300, currency: 'EUR' });
     app.rebuildHistoryFromTransactions(acc, true);
     assert.deepEqual(plain(acc.history), before);       // before the fix, every past balance rose by 300
 });
@@ -152,7 +152,7 @@ test('F4: if that day\'s balance is read again, the day is worked out again with
     const app = loadBrowser(APP_FILES);
     const acc = connectedOn10Nov([{ id: 't2', date: '2026-11-10', amount: -5 }]);
     app.rebuildHistoryFromTransactions(acc, true);
-    acc.transactions.push({ id: 't3', date: '2026-11-10', amount: -300 });
+    acc.transactions.push({ id: 't3', date: '2026-11-10', amount: -300, currency: 'EUR' });
     acc.history[acc.history.length - 1].balance = 700;    // read again later that day: now includes t3
     app.rebuildHistoryFromTransactions(acc, false);       // transactions not re-read yet: not recorded
     assert.equal(acc.anchorDay.balance, 1000);
@@ -218,4 +218,24 @@ test('a broker\'s margin loan (negative cash holding) lowers the account\'s valu
     const account = plain(read(app, 'ACCOUNTS').find(a => a.id === 'snaptrade-s1'));
     assert.equal(account.holdings.length, 2, 'the negative line is kept, not dropped');
     assert.equal(account.balance, 600);
+});
+
+// --- 13 Dec: transactions saved before they had a currency ---
+
+test('recent transactions without a currency make the next read fetch the whole list again, once', async () => {
+    const today = app0Today();
+    const { app, asked } = appWithServer([
+        { ok: true, truncated: false, transactions: [{ id: 'a', date: today, amount: -1, currency: 'EUR' }] },
+        { ok: true, truncated: false, transactions: [] }
+    ]);
+    const recent = Date.now() - 7 * 60 * 60 * 1000;
+    const account = { provider: 'enablebanking', bankAccountId: 'u1', currency: 'EUR', txFetchedAt: recent, txCompleteAt: recent,
+        transactions: [{ id: 'a', date: today, amount: -1 }] };                   // saved before 13 Dec: no currency
+    await app.syncBankTransactions(account);
+    assert.deepEqual(asked.map(fromOf), [app.isoDaysAgo(730)]);                // like a first read
+    assert.deepEqual(plain(account.transactions), [{ id: 'a', date: today, amount: -1, currency: 'EUR' }]);
+
+    account.txFetchedAt = Date.now() - 7 * 60 * 60 * 1000;
+    await app.syncBankTransactions(account);
+    assert.equal(fromOf(asked[1]), app.isoDaysAgo(10));                       // checked now: back to the usual start
 });

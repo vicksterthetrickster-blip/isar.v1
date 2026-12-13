@@ -415,8 +415,11 @@ async function syncBankTransactions(account) {
 
     // Many banks refuse more than 90 days back outside the minutes after you approve them,
     // so a long gap falls back to that.
-    const start = first ? null : bankTxStartDate(account);
-    const tries = first ? BANK_TX_FIRST_DAYS.map(isoDaysAgo)
+    // Transactions saved before they had a currency are fetched again like a first read, once, so
+    // the past balances worked out from them can be checked (rebuildHistoryFromTransactions).
+    const whole = first || hasUncheckedCurrencies(account);
+    const start = whole ? null : bankTxStartDate(account);
+    const tries = whole ? BANK_TX_FIRST_DAYS.map(isoDaysAgo)
         : (start < isoDaysAgo(BANK_TX_SURE_DAYS) ? [start, isoDaysAgo(BANK_TX_SURE_DAYS)] : [start]);
     const to = localISODate(new Date());      // YOUR today, not the server's (UTC is still yesterday in an Australian morning)
     let lastError = '';
@@ -473,6 +476,17 @@ const BALANCE_TYPES_WITH_PENDING = ['CLAV', 'ITAV', 'XPCD', 'AVAILABLE'];
 // Accounts from before this have no `anchorDay`; theirs is kept the first time it's worked out.
 //
 // A list the server cut short (`txTruncated`) is never used: it would make every past balance wrong.
+//
+// CURRENCIES (13 Dec): the walk only adds up amounts in the account's own currency. A travel card's
+// list mixes currencies, and 3,000 baht counted as $3,000 drew thousands that were never there.
+// Each transaction's `currency` (from the server) is either:
+//   - the account's currency, or null (the bank didn't say; banks only leave it out for the
+//     account's own currency): counted;
+//   - another currency (anywhere in the list): the account's past balances are NOT worked out at
+//     all, only the balances Isar saw are kept. Missing beats wrong.
+//     The bank problems list says why (bankTransactionProblems).
+//   - missing (undefined): saved before 13 Dec, so unchecked. The walk stops at the newest
+//     unchecked day, and the next read fetches the list again to check it (syncBankTransactions).
 function rebuildHistoryFromTransactions(account, fresh) {
     if (!Array.isArray(account.transactions) || !Array.isArray(account.history)) return false;
     if (account.txTruncated) return false;
@@ -482,17 +496,30 @@ function rebuildHistoryFromTransactions(account, fresh) {
     if (!account.txCoveredFrom) account.txCoveredFrom = isoDaysAgo(BANK_TX_SURE_DAYS);   // read before this was saved
 
     const pendingInBalance = BALANCE_TYPES_WITH_PENDING.includes(String(account.balanceType || '').toUpperCase());
+    const counted = account.transactions.filter(t =>
+        t && typeof t.amount === 'number' && isFinite(t.amount) && typeof t.date === 'string' && t.date <= anchor.date &&
+        !(t.category === 'Pending' && !pendingInBalance));
+
+    if (otherCurrenciesIn(account, account.transactions).length) {
+        if (JSON.stringify(seen) === JSON.stringify(account.history)) return false;
+        account.history = seen;                          // only the balances Isar actually saw
+        return true;
+    }
+    let unchecked = null;                                // the newest day with an unchecked transaction
+    counted.forEach(t => { if (t.currency === undefined && (!unchecked || t.date > unchecked)) unchecked = t.date; });
+
     const movedOn = {};                                  // date -> that day's total in and out
     let oldest = null;
     let anchorDayTotal = 0;                              // the first balance's own day, as the list has it now
-    account.transactions.forEach(t => {
-        if (!t || typeof t.amount !== 'number' || !isFinite(t.amount) || typeof t.date !== 'string' || t.date > anchor.date) return;
-        if (t.category === 'Pending' && !pendingInBalance) return;
+    counted.forEach(t => {
         if (!oldest || t.date < oldest) oldest = t.date;
         if (t.date === anchor.date) anchorDayTotal += t.amount;
         else movedOn[t.date] = (movedOn[t.date] || 0) + t.amount;
     });
-    const days = Object.keys(movedOn).sort();
+    // With an unchecked day, the walk stops at the END of that day: that balance only needs the
+    // transactions after it, which are all checked. Earlier days are left out. If the unchecked
+    // day is the first balance's own day, no past balance is worked out.
+    const days = Object.keys(movedOn).sort().filter(d => !unchecked || d >= unchecked);
 
     let recorded = false;
     const kept = account.anchorDay;
@@ -514,12 +541,31 @@ function rebuildHistoryFromTransactions(account, fresh) {
         worked.push({ date: days[i], balance: Math.round(balance * 100) / 100, fromTransactions: true });
         balance -= movedOn[days[i]];                      // undo that day: now it's the day before's closing balance
     }
-    if (start < anchor.date) worked.push({ date: start, balance: Math.round(balance * 100) / 100, fromTransactions: true });
+    if (start < anchor.date && !unchecked) worked.push({ date: start, balance: Math.round(balance * 100) / 100, fromTransactions: true });
 
     const history = worked.reverse().concat(seen);
     if (JSON.stringify(history) === JSON.stringify(account.history)) return recorded;
     account.history = history;
     return true;
+}
+
+// The currencies in `transactions` other than the account's own, sorted ([] when none). A null or
+// missing currency isn't counted here: the bank didn't say, or it was saved before 13 Dec.
+function otherCurrenciesIn(account, transactions) {
+    const own = String(account.currency || '').toUpperCase();
+    const others = new Set();
+    (transactions || []).forEach(t => {
+        if (t && typeof t.currency === 'string' && t.currency && t.currency.toUpperCase() !== own) others.add(t.currency.toUpperCase());
+    });
+    return Array.from(others).sort();
+}
+
+// True when a transaction from the last BANK_TX_SURE_DAYS was saved before transactions had a
+// currency (13 Dec). The next read then fetches the whole list again, as on the first read, so
+// they are checked; older ones the bank won't send again stay unchecked (see the walk above).
+function hasUncheckedCurrencies(account) {
+    const since = isoDaysAgo(BANK_TX_SURE_DAYS);
+    return Array.isArray(account.transactions) && account.transactions.some(t => t && t.currency === undefined && typeof t.date === 'string' && t.date >= since);
 }
 
 function shiftISODate(iso, days) {
@@ -605,6 +651,11 @@ function bankTransactionProblems(account) {
     const problems = [];
     if (account.txTruncated) {
         problems.push(label + 'the bank sent too many transactions at once, so some are missing. Past balances aren\'t worked out until a full list arrives.');
+    }
+    const others = otherCurrenciesIn(account, account.transactions);
+    if (others.length) {
+        problems.push(label + 'its transactions are in more than one currency (' + [String(account.currency || '').toUpperCase()].concat(others).join(', ') +
+            '), so Isar doesn\'t work out its past balances. Its graph starts from the first balance it read.');
     }
     const skipped = bankTxSkipped[account.provider + ':' + account.bankAccountId] || [];
     if (skipped.length) problems.push(label + 'some transactions couldn\'t be read and aren\'t counted: ' + skipped.join('; '));

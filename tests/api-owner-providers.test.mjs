@@ -68,3 +68,12 @@ test('F7: SnapTrade negative cash is counted as a debt (negative holding), posit
 test('SnapTrade has no transactions yet, in the shared { transactions, truncated, skipped } shape', async () => {
     assert.deepEqual(await snaptrade.getTransactions({ user: OWNER }), { transactions: [], truncated: false, skipped: [] });
 });
+
+// --- 13 Dec: each BankSync transaction keeps its currency, so the app can tell a mixed list ---
+test('BankSync: each transaction says its currency (or null when the bank didn\'t)', async () => {
+    net = mockFetch([[/banksync\.io.*\/transactions/, () => json(200, { success: true, data: [
+        { ...bsTx('t1'), currency: 'thb' }, bsTx('t2')
+    ], meta: { hasMore: false } })]]);
+    const result = await banksync.getTransactions({ account: ACCOUNT, from: '2026-11-01', user: OWNER });
+    assert.deepEqual(result.transactions.map(t => t.currency), ['THB', null]);
+});

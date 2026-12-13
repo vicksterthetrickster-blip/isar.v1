@@ -246,7 +246,10 @@ export function toIsarTransaction(tx, index) {      // exported for tests/api-en
         date: date,
         description: describe(tx, moneyIn),
         category: tx.status === 'PDNG' ? 'Pending' : ((tx.bank_transaction_code && tx.bank_transaction_code.description) || ''),
-        amount: signed
+        amount: signed,
+        // The currency of this amount, or null if the bank didn't say. The app only works out past
+        // balances from transactions all in the account's own currency (bankconnect.js, 13 Dec).
+        currency: tx.transaction_amount.currency ? String(tx.transaction_amount.currency).trim().toUpperCase() : null
     };
 
     // A card payment abroad: what was actually spent, which the hidden exchange cost needs.

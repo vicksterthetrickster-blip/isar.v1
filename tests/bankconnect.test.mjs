@@ -8,9 +8,10 @@ import { loadBrowser, scriptOrder, plain } from './helpers/load-browser.mjs';
 const APP_FILES = scriptOrder().filter(f => f !== 'main.js');
 
 // One balance seen on 10 Nov; transactions before it. txCoveredFrom is set so the test
-// doesn't depend on today's date.
+// doesn't depend on today's date. Every transaction is in the account's currency (EUR): since
+// 13 Dec, transactions without a currency are "unchecked" (see the currency tests below).
 function account(extra) {
-    return {
+    const acc = {
         id: 'b1', currency: 'EUR', txCoveredFrom: '2026-10-01',
         history: [{ date: '2026-11-10', balance: 1000 }],
         transactions: [
@@ -22,6 +23,8 @@ function account(extra) {
         ],
         ...extra
     };
+    if (Array.isArray(acc.transactions)) acc.transactions = acc.transactions.map(t => ({ currency: 'EUR', ...t }));
+    return acc;
 }
 
 test('walks back from the seen balance, one point per day with transactions plus the start', () => {
@@ -81,4 +84,77 @@ test('nothing to do without a seen balance or without lists', () => {
     assert.equal(app.rebuildHistoryFromTransactions(account({ history: [] })), false);
     assert.equal(app.rebuildHistoryFromTransactions(account({ transactions: undefined })), false);
     assert.equal(app.rebuildHistoryFromTransactions(account({ history: undefined })), false);
+});
+
+// --- Currencies (13 Dec): only amounts in the account's own currency are added up ---
+
+test('a list that mixes currencies: past balances are not worked out, only seen balances stay', () => {
+    const app = loadBrowser(APP_FILES);
+    // A travel card: an AUD account whose list also has baht. Before, 3,000 THB counted as $3,000.
+    const card = account({ currency: 'AUD', transactions: [
+        { date: '2026-11-08', amount: -20, currency: 'AUD' },
+        { date: '2026-11-09', amount: -3000, currency: 'THB' }
+    ] });
+    card.history = [{ date: '2026-10-01', balance: 4020, fromTransactions: true }, { date: '2026-11-10', balance: 1000 }];
+    assert.equal(app.rebuildHistoryFromTransactions(card), true);
+    assert.deepEqual(plain(card.history), [{ date: '2026-11-10', balance: 1000 }]);
+    assert.equal(app.rebuildHistoryFromTransactions(card), false);          // nothing more to remove
+    assert.deepEqual(plain(app.otherCurrenciesIn(card, card.transactions)), ['THB']);
+});
+
+test('a null currency (the bank didn\'t say) counts as the account\'s own', () => {
+    const app = loadBrowser(APP_FILES);
+    const acc = account({ transactions: [{ date: '2026-11-09', amount: -50, currency: null }] });
+    app.rebuildHistoryFromTransactions(acc);
+    assert.deepEqual(plain(acc.history), [
+        { date: '2026-10-01', balance: 1050, fromTransactions: true },
+        { date: '2026-11-09', balance: 1000, fromTransactions: true },
+        { date: '2026-11-10', balance: 1000 }
+    ]);
+});
+
+test('transactions saved before currencies (unchecked): the walk stops at the end of the newest unchecked day', () => {
+    const app = loadBrowser(APP_FILES);
+    const acc = account({ transactions: [
+        { date: '2026-11-05', amount: -100, currency: 'EUR' },
+        { date: '2026-11-07', amount: -70, currency: undefined },          // saved before 13 Dec
+        { date: '2026-11-08', amount: -20, currency: 'EUR' },
+        { date: '2026-11-09', amount: -50, currency: 'EUR' }
+    ] });
+    app.rebuildHistoryFromTransactions(acc);
+    // Only the end of 7 Nov and later: they need only the checked transactions after them.
+    assert.deepEqual(plain(acc.history), [
+        { date: '2026-11-07', balance: 1070, fromTransactions: true },
+        { date: '2026-11-08', balance: 1050, fromTransactions: true },
+        { date: '2026-11-09', balance: 1000, fromTransactions: true },
+        { date: '2026-11-10', balance: 1000 }
+    ]);
+});
+
+test('an unchecked transaction on the first balance\'s own day: no past balance at all', () => {
+    const app = loadBrowser(APP_FILES);
+    const acc = account({ transactions: [
+        { date: '2026-11-09', amount: -50, currency: 'EUR' },
+        { date: '2026-11-10', amount: -5, currency: undefined }
+    ] });
+    app.rebuildHistoryFromTransactions(acc);
+    assert.deepEqual(plain(acc.history), [{ date: '2026-11-10', balance: 1000 }]);
+});
+
+test('recent unchecked transactions make the next read fetch the whole list again', () => {
+    const app = loadBrowser(APP_FILES);
+    const today = app.localISODate(new Date());
+    assert.equal(app.hasUncheckedCurrencies({ transactions: [{ date: today, amount: -1 }] }), true);
+    assert.equal(app.hasUncheckedCurrencies({ transactions: [{ date: today, amount: -1, currency: null }] }), false);
+    assert.equal(app.hasUncheckedCurrencies({ transactions: [{ date: '2000-01-01', amount: -1 }] }), false);   // the bank won't send it again
+    assert.equal(app.hasUncheckedCurrencies({}), false);
+});
+
+test('a mixed-currency account is listed as a bank problem, saying why', () => {
+    const app = loadBrowser(APP_FILES);
+    const card = { bankName: 'CommBank', name: 'Travel Money Card', currency: 'AUD', provider: 'banksync', bankAccountId: 'c1',
+        transactions: [{ date: '2026-11-09', amount: -3000, currency: 'THB' }, { date: '2026-11-09', amount: -5, currency: 'EUR' }] };
+    const problems = plain(app.bankTransactionProblems(card));
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /Travel Money Card: its transactions are in more than one currency \(AUD, EUR, THB\)/);
 });

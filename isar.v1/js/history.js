@@ -58,7 +58,8 @@ function percentChange(from, to) {
 }
 
 // All history, oldest first: sample HISTORY (only while sample data is shown), then the
-// user's saved daily snapshots, then today built live from ACCOUNTS. If two share a date,
+// user's saved daily snapshots, then today built live from ACCOUNTS (or, when a bank's balance
+// is out of date, the day of its last read: see historyEndDate). If two share a date,
 // the later source wins. Records that don't include a linked account get its balance from
 // that account's history.
 // Days when one of your accounts has a known balance but no snapshot was saved (e.g. balances
@@ -76,7 +77,8 @@ let historyMemo = null;                     // { key, records, timed }
 // days of past rates are on this device, today's rates, and each account's balance and history
 // length. Cheap next to the work it saves. If any of it changes, the memo is rebuilt.
 function historyFingerprint() {
-    const parts = [localISODate(new Date()), USER_SETTINGS.showSampleData ? 1 : 0, savedDataVersion, SAVED.snapshots.length,
+    const today = localISODate(new Date());
+    const parts = [today, historyEndDate(today), USER_SETTINGS.showSampleData ? 1 : 0, savedDataVersion, SAVED.snapshots.length,
         rateHistoryDates.length, rateHistoryDates[0] || '', rateHistoryDates[rateHistoryDates.length - 1] || ''];
     for (const code in EXCHANGE_RATES) parts.push(EXCHANGE_RATES[code]);
     ACCOUNTS.forEach(a => {
@@ -94,16 +96,34 @@ function getHistoryRecords() {
     return historyMemo.records;
 }
 
+// The day the line ends: today, unless a connected bank's balance hasn't been read today. Then it
+// ends on the day of the OLDEST last read. After that day Isar doesn't know that balance, and
+// carrying the old one forward drew a flat line to today that looked like "nothing changed"
+// (13 Dec: 27 days flat after the bank reads stopped). The live "today" point moves to that day.
+function historyEndDate(today) {
+    let end = today;
+    ACCOUNTS.filter(a => a.userLinked && a.bankAccountId).forEach(a => {
+        const time = balanceTime(a);
+        if (time === null) return;
+        const day = localISODate(new Date(time));
+        if (day < end) end = day;
+    });
+    return end;
+}
+
 function buildHistoryRecords() {
+    const todayISO = localISODate(new Date());
+    const end = historyEndDate(todayISO);
     const byDate = {};
-    if (USER_SETTINGS.showSampleData && typeof HISTORY !== 'undefined') HISTORY.forEach(r => { byDate[r.date] = r; });
-    SAVED.snapshots.forEach(r => { byDate[r.date] = r; });
-    const today = buildSnapshot(localISODate(new Date()));
-    byDate[today.date] = today;
+    if (USER_SETTINGS.showSampleData && typeof HISTORY !== 'undefined') HISTORY.forEach(r => { if (r.date <= end) byDate[r.date] = r; });
+    SAVED.snapshots.forEach(r => { if (r.date <= end) byDate[r.date] = r; });
+    const live = buildSnapshot(end);
+    if (end < todayISO) live.rates = {};        // a past day: valued at that day's rates, like any other
+    byDate[live.date] = live;
 
     ACCOUNTS.filter(a => a.userLinked && a.historySource !== 'mock' && Array.isArray(a.history)).forEach(a => {
         a.history.forEach(h => {
-            if (h && typeof h.date === 'string' && h.date < today.date && !byDate[h.date]) byDate[h.date] = { date: h.date, balances: {}, rates: {} };
+            if (h && typeof h.date === 'string' && h.date < live.date && !byDate[h.date]) byDate[h.date] = { date: h.date, balances: {}, rates: {} };
         });
     });
 

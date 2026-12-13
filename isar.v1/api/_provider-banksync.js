@@ -298,7 +298,11 @@ function toIsarTransaction(tx, index) {
         date: date,
         description: description.trim().slice(0, 140),
         category: tx.pending ? 'Pending' : (textOf(tx.category) || textOf(tx.providerCategory)).slice(0, 60),
-        amount: amount
+        amount: amount,
+        // The currency of this amount, or null if the bank didn't say. The app only works out past
+        // balances from transactions all in the account's own currency (bankconnect.js): a travel
+        // card's list mixes currencies, and adding baht to dollars gave nonsense (13 Dec).
+        currency: tx.currency ? String(tx.currency).trim().toUpperCase() : null
     };
 }
 
