@@ -2,7 +2,7 @@
   "name": "isar-tooling",
   "private": true,
   "type": "module",
-  "description": "Dev-only checks for Isar (lint, type checks, tests). Not deployed: Vercel deploys isar.v1/ only.",
+  "description": "Dev-only checks for Isar (lint, type checks, tests). Its devDependencies and scripts are never used by Vercel, but this file can end up in the server functions' bundle, so isar.v1/package.json must say type: module too (see isar.v1/README.md).",
   "scripts": {
     "lint": "eslint isar.v1/api isar.v1/sw.js tools tests eslint.config.js && node tools/lint-browser.mjs",
     "typecheck": "tsc --noEmit -p jsconfig.json",

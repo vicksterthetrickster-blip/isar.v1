@@ -57,6 +57,7 @@ Run it before every commit. The tools live outside this folder so Vercel never d
 | `js/main.js` | Tab switching and start-up (must load last) |
 | `api/` | The server (Vercel): bank providers, sign-in checks. See the files' own comments |
 | `vercel.json` | Server region (Frankfurt), security headers (CSP) and the once-a-day job (`crons`: `api/cron-daily.js`) |
+| `package.json` | Only `"type": "module"`: tells Vercel the `api/` files are ES modules (`import`/`export`). Without it, Vercel converted them to CommonJS, but the repo-root `package.json` (the dev tools, also `"type": "module"`) got bundled with them, so Node loaded the converted code as ES modules and every endpoint crashed with `exports is not defined in ES module scope` (fixed 14 Dec). Keep it: no dependencies, no scripts. `tests/deploy-config.test.mjs` checks it |
 
 ## Rules to keep it working
 
