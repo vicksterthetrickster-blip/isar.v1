@@ -188,13 +188,51 @@ function findPurses(value, depth = 0) {
     return [];
 }
 
+// --- Which of BankSync's two balances to show (18 Dec) ---
+// BankSync sends two amounts per account:
+//   balance           the booked ("current") balance. Card payments still pending are NOT taken off yet.
+//   availableBalance  what you can spend now: pending payments already taken off. This is the
+//                     number the bank's own app shows (Revolut EUR: balance 103.64, available
+//                     70.65, the app says 70,65 €; the 32,99 € gap was card payments not yet settled).
+// For a credit card, though, "available" means unused credit (limit minus what you owe). That is
+// the bank's money, not yours, and must never be shown as money you have. The same goes for an
+// everyday account with an arranged overdraft: its available can include the overdraft.
+// So the available balance is used ONLY when all of these are true:
+//   - the account is a deposit account (everyday/transaction or savings type);
+//   - it has no credit limit (creditLimit is 0 or missing);
+//   - the available amount is a real number;
+//   - it isn't MORE than the booked balance (more would mean an overdraft or credit is in it).
+// Otherwise the booked balance is kept, as before (or the available one if no booked balance came).
+// `balanceType` says honestly which one it is: the app uses it to decide whether pending payments
+// are already in the balance when it works out past balances (bankconnect.js).
+const DEPOSIT_ACCOUNT_TYPES = new Set(['checking', 'savings', 'transaction', 'deposit', 'current', 'trans_and_savings_accounts']);
+
+export function chooseBalance(account) {            // exported for tests/banksync-balance.test.mjs
+    const booked = numberOrNaN(account.balance);
+    const available = numberOrNaN(account.availableBalance);
+    const type = String(account.accountType || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const limit = numberOrNaN(account.creditLimit);
+    const noCredit = !Number.isFinite(limit) || limit === 0;
+    if (DEPOSIT_ACCOUNT_TYPES.has(type) && noCredit && Number.isFinite(available) &&
+        (!Number.isFinite(booked) || available <= booked)) {
+        return { balance: available, balanceType: 'available' };
+    }
+    const noBooked = account.balance === null || account.balance === undefined;
+    return { balance: numberOrNaN(account.balance ?? account.availableBalance), balanceType: noBooked ? 'available' : 'current' };
+}
+
 // One BankSync account -> one or more Isar accounts, each with ONE currency and its balance.
 function expandAccount(account) {
     const name = account.accountName || null;
     const currency = currencyOf(account);
-    const balance = numberOrNaN(account.balance ?? account.availableBalance);
     const purses = findPurses(account);
-    if (!purses.length) return [{ uid: account.id, accountId: account.id, name: name, currency: currency, balance: balance, product: account.accountType || null }];
+    if (!purses.length) {
+        const chosen = chooseBalance(account);
+        return [{ uid: account.id, accountId: account.id, name: name, currency: currency, balance: chosen.balance, balanceType: chosen.balanceType, product: account.accountType || null }];
+    }
+    // A card with purses keeps the booked main balance, as before: it is also used below to tell
+    // whether a purse already covers it, and changing that could count money twice.
+    const balance = numberOrNaN(account.balance ?? account.availableBalance);
 
     const label = name || 'Account';
     const list = purses.map(p => ({
@@ -273,7 +311,7 @@ export async function getBalance({ account }) {
     const mine = expandAccount(found).find(e => e.uid === account.uid);
     if (!mine) throw userError('BankSync no longer lists this currency on the account.');
     if (!Number.isFinite(mine.balance)) throw userError('BankSync hasn\'t received a balance for this account yet. Open the BankSync app and let it sync.');
-    return { balance: mine.balance, currency: mine.currency || account.currency, balanceType: 'current' };
+    return { balance: mine.balance, currency: mine.currency || account.currency, balanceType: mine.balanceType || 'current' };
 }
 
 // --- Transactions ---
