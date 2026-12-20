@@ -326,14 +326,20 @@ function renderPortfolioValue() {
 }
 
 // Under the total: how fresh the bank balances in it are (the oldest one, with an amber dot once
-// it's more than a day old), and whether sample accounts are counted in it.
+// it's more than a day old), and whether sample accounts are counted in it. A red "Some bank data
+// isn't updating" comes first when any bank's data looks old (bankDataWarnings, bankconnect.js).
 function renderBalanceFreshness() {
     const fresh = document.getElementById('balance-fresh');
     const sample = document.getElementById('balance-sample');
     if (!fresh || !sample) return;
     const now = Date.now();
-    const oldest = oldestBalance(ACCOUNTS.filter(a => a.userLinked && a.bankAccountId), now);
-    fresh.hidden = !oldest;
-    if (oldest) fresh.innerHTML = (oldest.stale ? staleDotHTML() : '') + 'Bank balances updated ' + formatTimeAgo(oldest.time, now);
+    const linked = ACCOUNTS.filter(a => a.userLinked && a.bankAccountId);
+    const oldest = oldestBalance(linked, now);
+    const words = freshnessWords(linked, now);        // "Bank data from 15 Dec" when the bank says (accounts.js)
+    fresh.hidden = !oldest || !words;
+    if (oldest && words) {
+        fresh.innerHTML = (firstBankDataWarning(linked, now) ? '<span class="row-stale">Some bank data isn\'t updating</span> · ' : '') +
+            (oldest.stale ? staleDotHTML() : '') + words.total;
+    }
     sample.hidden = !ACCOUNTS.some(a => !a.userLinked);
 }

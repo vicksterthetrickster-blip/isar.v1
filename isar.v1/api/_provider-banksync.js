@@ -93,8 +93,23 @@ function safeLogo(icon) {
     return typeof icon === 'string' && /^https:\/\/[^\s"'<>]+$/.test(icon) && icon.length < 500 ? icon : null;
 }
 
+// A bank's connection status in BankSync, lower case, or null if BankSync didn't say.
+// BankSync documents a bank `status` of "connected" or "error", and a `connectionStatus` object
+// whose `connected` is true or false. Only those documented values are read, so a value Isar
+// doesn't know never raises a false alarm by itself. (20 Dec: Revolut's feed froze for 9 days
+// while Isar still said "Updated just now"; the status is one of the signs now shown.)
+export function bankStatusOf(bank) {                // exported for tests/bank-freshness.test.mjs
+    if (!bank || typeof bank !== 'object') return null;
+    if (typeof bank.status === 'string' && bank.status.trim()) return bank.status.trim().toLowerCase().slice(0, 30);
+    const connection = bank.connectionStatus;
+    if (!connection || typeof connection !== 'object') return null;
+    if (connection.connected === false || String(connection.status || '').toLowerCase() === 'error') return 'error';
+    return connection.connected === true ? 'connected' : null;
+}
+
 function isConnected(bank) {
-    return !(bank.connectionStatus && bank.connectionStatus.connected === false);
+    const status = bankStatusOf(bank);
+    return status === null || status === 'connected';
 }
 
 const BANK_ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
@@ -312,6 +327,58 @@ export async function getBalance({ account }) {
     if (!mine) throw userError('BankSync no longer lists this currency on the account.');
     if (!Number.isFinite(mine.balance)) throw userError('BankSync hasn\'t received a balance for this account yet. Open the BankSync app and let it sync.');
     return { balance: mine.balance, currency: mine.currency || account.currency, balanceType: mine.balanceType || 'current' };
+}
+
+// --- How fresh the bank's data is (20 Dec) ---
+// BankSync serves the last data it got from the bank. When Revolut's feed froze (balances
+// stopped on 15 Dec, transactions about 9 Dec), BankSync kept answering with the old numbers,
+// so every read "worked" and Isar said "Updated just now" for 9 days. A read succeeding says
+// nothing about how old the data is. BankSync documents two times for that, on an account's
+// balance (GET /banks/{bank}/accounts/{account}/balances):
+//   balanceAsOf  when the provider last refreshed the balance from the bank. null = UNKNOWN,
+//                not fresh and not stale.
+//   retrievedAt  when BankSync last read it from the provider.
+// The account's `updatedAt` and the consent date are never used: `updatedAt` showed today's
+// time all through the freeze.
+// One balance per bank is asked for (a bank's accounts refresh together), and the answer is
+// remembered for an hour: BankSync allows 10 requests a minute, and the warning works in days.
+const FEED_CACHE_MS = 60 * 60 * 1000;
+const feedCache = new Map();               // bank id -> { at, promise }
+
+function isoTime(value) {
+    if (typeof value !== 'string' || !value) return null;
+    const time = Date.parse(value);
+    return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
+
+function balanceTimes(bankId, accounts) {
+    // In case BankSync also puts them on the account itself: then no extra request is needed.
+    const own = accounts.find(a => isoTime(a.balanceAsOf) || isoTime(a.retrievedAt));
+    if (own) return Promise.resolve({ asOf: isoTime(own.balanceAsOf), retrievedAt: isoTime(own.retrievedAt) });
+    if (!accounts.length) return Promise.resolve({ asOf: null, retrievedAt: null });
+    const hit = feedCache.get(bankId);
+    if (hit && Date.now() - hit.at < FEED_CACHE_MS) return hit.promise;
+    const path = '/banks/' + encodeURIComponent(bankId) + '/accounts/' + encodeURIComponent(accounts[0].id) + '/balances';
+    const promise = bsRequest(path).then(dataOf).then(data => {
+        const balance = Array.isArray(data) ? data[0] : data;
+        return { asOf: isoTime(balance && balance.balanceAsOf), retrievedAt: isoTime(balance && balance.retrievedAt) };
+    }).catch(error => {
+        // Unknown is not stale: no warning, and no asking again for an hour (rate limit).
+        console.error('[isar api] BankSync balance times failed:', error.status || error.name);   // the kind only, never the reply
+        return { asOf: null, retrievedAt: null };
+    });
+    feedCache.set(bankId, { at: Date.now(), promise });
+    return promise;
+}
+
+// { status, asOf, retrievedAt } for one bank connection; any of them may be null (unknown).
+// bank-sync.js sends it with every account of the bank, and the app decides whether to warn.
+export async function bankFeed({ connection }) {
+    const bankId = connection.session_id;
+    const bank = await findBank(bankId);
+    const accounts = bank ? await liveAccounts(bankId) : [];
+    const times = await balanceTimes(bankId, accounts);
+    return { status: bankStatusOf(bank), asOf: times.asOf, retrievedAt: times.retrievedAt };
 }
 
 // --- Transactions ---

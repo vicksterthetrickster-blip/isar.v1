@@ -56,13 +56,52 @@ function staleDotHTML() {
     return '<span class="stale-dot" role="img" aria-label="More than a day old" title="More than a day old"></span>';
 }
 
+// What the freshness line says for the oldest of `accounts` (20 Dec), as { row, total }, or null:
+//   "Bank data from 15 Dec"   the provider says when the bank last refreshed the balance
+//                             (BankSync's balanceAsOf). This is the age of the DATA.
+//   "Checked 5m ago"          BankSync without that date: Isar asked 5 minutes ago, but BankSync
+//                             may have answered with old data, so it doesn't claim "updated".
+//   "Updated 5m ago"          everything else: Enable Banking reads the bank live; typed-in
+//                             accounts were updated by you.
+// It used to say "Updated just now" whenever a read worked, even with 9-day-old BankSync data.
+function freshnessWords(accounts, now) {
+    let oldest = null;
+    accounts.forEach(a => {
+        const asOf = bankDataAsOf(a);
+        const time = asOf !== null ? asOf : balanceTime(a);
+        if (time !== null && (!oldest || time < oldest.time)) oldest = { time: time, dated: asOf !== null, banksync: a.provider === 'banksync' };
+    });
+    if (!oldest) return null;
+    if (oldest.dated) {
+        const when = now - oldest.time < 24 * 60 * 60 * 1000 ? formatTimeAgo(oldest.time, now) : localDayLabel(oldest.time);
+        return { row: 'Bank data from ' + when, total: 'Bank data from ' + when };
+    }
+    const ago = formatTimeAgo(oldest.time, now);
+    return oldest.banksync
+        ? { row: 'Checked ' + ago, total: 'Bank balances checked ' + ago }
+        : { row: 'Updated ' + ago, total: 'Bank balances updated ' + ago };
+}
+
+// The first red warning among `accounts` (bankDataWarnings, bankconnect.js), or null.
+function firstBankDataWarning(accounts, now) {
+    for (const a of accounts) {
+        const warning = bankDataWarnings(a, now)[0];
+        if (warning) return warning;
+    }
+    return null;
+}
+
 // The small line under an account row: "Updated 2h ago", or a "Sample" chip for sample accounts.
+// When the bank's data looks old it's a red warning instead ("Not updating since 15 Dec").
 function rowFreshnessHTML(accounts) {
     if (!accounts[0].userLinked) return '<span class="sample-chip">Sample</span>';
     const now = Date.now();
+    const warning = firstBankDataWarning(accounts, now);
+    if (warning) return '<div class="row-fresh row-stale">' + escapeHTML(warning.short) + '</div>';
     const oldest = oldestBalance(accounts, now);
-    if (!oldest) return '';
-    return '<div class="row-fresh">' + (oldest.stale ? staleDotHTML() : '') + 'Updated ' + formatTimeAgo(oldest.time, now) + '</div>';
+    const words = freshnessWords(accounts, now);
+    if (!oldest || !words) return '';
+    return '<div class="row-fresh">' + (oldest.stale ? staleDotHTML() : '') + words.row + '</div>';
 }
 
 // `insideBank`: listed on its bank's screen, where several accounts may share the bank's name

@@ -639,14 +639,14 @@ async function readConnectedBanks() {
     if (changed) { saveLinkedAccounts(); refreshAfterAccountChange(); refreshAccountTransactions(); }
     else { renderAccountRows(); renderBalanceFreshness(); }     // "Updated just now" even when nothing changed
     if (needsReconnect) showToast('A bank needs approving again. Reconnect it in the Add tab (Australian banks: in the BankSync app).');
-    reportBankProblems(problems);
+    reportBankProblems(Array.from(new Set(problems)));      // a whole-bank warning comes once per bank
 }
 
 // What went wrong reading one account's transactions, in words, for the bank problems list.
 // A refused read (e.g. "That account isn't part of this bank connection") is listed too, not only
 // shown under its transactions. Skipped: no internet (it retries quietly) and an expired
 // approval (that has its own message).
-function bankTransactionProblems(account) {
+function bankTransactionProblems(account, now = Date.now()) {
     const label = (account.bankName || 'A bank') + ' · ' + account.name + ': ';
     const problems = [];
     if (account.txTruncated) {
@@ -662,7 +662,130 @@ function bankTransactionProblems(account) {
     if (account.txError && account.txError !== 'consent_expired' && navigator.onLine !== false) {
         problems.push(label + 'couldn\'t read its transactions: ' + account.txError);
     }
+    // Old bank data (20 Dec). A whole-bank warning is labelled with the bank only, so a bank with
+    // several accounts gives one line, not one per account (readConnectedBanks drops repeats).
+    bankDataWarnings(account, now).forEach(w => {
+        problems.push((w.wholeBank ? (account.bankName || 'A bank') + ': ' : label) + w.detail);
+    });
     return problems;
+}
+
+// --- Is the bank's data old? (20 Dec) ---
+// In Dec 2026 BankSync's Revolut feed froze: transactions stopped about 9 Dec, balances on 15 Dec.
+// BankSync kept answering with the old numbers, every read "worked", and Isar said "Updated just
+// now" for 9 days. A read working says nothing about how old the data is, so an account now gets
+// a red warning when any of these is true:
+//   1. The provider reports the bank's connection as anything but "connected" (BankSync: "error").
+//   2. The bank last refreshed its balance more than BANK_DATA_STALE_MS ago (`asOf`, BankSync's
+//      balanceAsOf). BankSync refreshes Australian banks about once a day, so one missed refresh
+//      happens; two missed in a row (over 2 days) means it has stopped. A null balanceAsOf means
+//      unknown, so it never warns by itself. If balanceAsOf is unknown but BankSync itself last
+//      read the bank (retrievedAt) over 2 days ago, the data is at least that old: warn.
+//   3. The balance keeps moving but no new transactions arrive: the balance changed on at least
+//      TX_GAP_MIN_MOVES different days in the last TX_GAP_WINDOW_DAYS days, all more than
+//      TX_GAP_GRACE_DAYS after the newest saved transaction. Money only moves through
+//      transactions, so moves without them mean transactions have stopped (Revolut: 9-15 Dec).
+//      A quiet account never warns: no spending means no moves. Monthly interest moves it once a
+//      month, never twice in 14 days. The 3 days' grace covers banks that list a payment a day
+//      or two after the balance changes.
+// Accounts from other providers (Enable Banking) send no `feed`, so only rule 3 applies to them.
+const BANK_DATA_STALE_MS = 2 * 24 * 60 * 60 * 1000;
+const TX_GAP_GRACE_DAYS = 3;
+const TX_GAP_WINDOW_DAYS = 14;
+const TX_GAP_MIN_MOVES = 2;
+const BANK_FEED_SAVE_MS = 6 * 60 * 60 * 1000;      // like balanceAt: retrievedAt alone is saved at most every 6 hours
+
+// The server's `feed` ({ status, asOf, retrievedAt }, times as ISO text) in the shape saved on an
+// account (times in ms), or null when there's none or nothing in it can be read.
+function readBankFeed(feed) {
+    if (!feed || typeof feed !== 'object') return null;
+    const time = value => {
+        const ms = typeof value === 'string' ? Date.parse(value) : NaN;
+        return isFinite(ms) ? ms : null;
+    };
+    const status = typeof feed.status === 'string' && feed.status.trim() ? feed.status.trim().toLowerCase().slice(0, 30) : null;
+    const read = { status: status, asOf: time(feed.asOf), retrievedAt: time(feed.retrievedAt) };
+    return read.status === null && read.asOf === null && read.retrievedAt === null ? null : read;
+}
+
+// Keeps the latest feed on the account (in memory every time). Returns true when it changed enough
+// to be worth saving: a new status or balance date, or BankSync's read time moving by 6 hours+.
+function noteBankFeed(account, feed) {
+    const before = account.bankFeed && typeof account.bankFeed === 'object' ? account.bankFeed : null;
+    if (!feed) {
+        if (!before) return false;
+        delete account.bankFeed;
+        return true;
+    }
+    account.bankFeed = feed;
+    if (!before) return true;
+    return before.status !== feed.status || before.asOf !== feed.asOf ||
+        Math.abs((feed.retrievedAt || 0) - (before.retrievedAt || 0)) >= BANK_FEED_SAVE_MS;
+}
+
+// When the bank last refreshed this account's balance (ms), or null if unknown.
+function bankDataAsOf(account) {
+    const feed = account && account.bankFeed;
+    return feed && typeof feed === 'object' && typeof feed.asOf === 'number' && isFinite(feed.asOf) ? feed.asOf : null;
+}
+
+// "15 Dec", in your time zone.
+function localDayLabel(time) {
+    const day = new Date(time);
+    return day.getDate() + ' ' + MONTH_NAMES[day.getMonth()];
+}
+
+// Rule 3: { newest, moves } when the balance moved on TX_GAP_MIN_MOVES+ days with no transactions, else null.
+function transactionGap(account, now) {
+    if (!Array.isArray(account.transactions) || !Array.isArray(account.history)) return null;
+    let newest = null;
+    account.transactions.forEach(t => {
+        if (t && typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(t.date) && (!newest || t.date > newest)) newest = t.date.slice(0, 10);
+    });
+    if (!newest) return null;                            // no transactions at all yet: nothing to compare
+    const after = shiftISODate(newest, TX_GAP_GRACE_DAYS);
+    const windowStart = localISODate(new Date(now - TX_GAP_WINDOW_DAYS * 24 * 60 * 60 * 1000));
+    const seen = account.history.filter(h => h && !h.fromTransactions && typeof h.balance === 'number' && typeof h.date === 'string')
+        .slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const moveDays = new Set();
+    for (let i = 1; i < seen.length; i++) {
+        const moved = Math.abs(seen[i].balance - seen[i - 1].balance) >= 0.005;
+        if (moved && seen[i].date > after && seen[i].date >= windowStart) moveDays.add(seen[i].date);
+    }
+    return moveDays.size >= TX_GAP_MIN_MOVES ? { newest: newest, moves: moveDays.size } : null;
+}
+
+// The warnings for one connected account, most important first: [{ short, detail, wholeBank }].
+// `short` is the red line on its row; `detail` goes in the bank problems list. [] when all is well.
+function bankDataWarnings(account, now) {
+    if (!account || !account.bankAccountId) return [];
+    const banksync = account.provider === 'banksync';
+    const fix = banksync
+        ? 'Check the bank in the BankSync app, and reconnect it there if it says it isn\'t updating.'
+        : 'If this lasts, reconnect the bank in the Add tab.';
+    const warnings = [];
+    const feed = account.bankFeed && typeof account.bankFeed === 'object' ? account.bankFeed : {};
+    if (typeof feed.status === 'string' && feed.status && feed.status !== 'connected') {
+        warnings.push({ wholeBank: true, short: 'Bank connection problem',
+            detail: (banksync ? 'BankSync' : 'The provider') + ' reports this bank\'s connection as "' + feed.status + '", so its balances and transactions may be out of date. ' + fix });
+    }
+    const asOf = bankDataAsOf(account);
+    const read = typeof feed.retrievedAt === 'number' && isFinite(feed.retrievedAt) ? feed.retrievedAt : null;
+    if (asOf !== null && now - asOf > BANK_DATA_STALE_MS) {
+        warnings.push({ wholeBank: true, short: 'Not updating since ' + localDayLabel(asOf),
+            detail: 'the bank hasn\'t refreshed its data since ' + localDayLabel(asOf) + ' (' + Math.floor((now - asOf) / 86400000) + ' days ago), so the balance shown may be out of date. ' + fix });
+    } else if (asOf === null && read !== null && now - read > BANK_DATA_STALE_MS) {
+        warnings.push({ wholeBank: true, short: 'Not updating since ' + localDayLabel(read),
+            detail: (banksync ? 'BankSync' : 'The provider') + ' last read this bank on ' + localDayLabel(read) + ', so the balance shown may be out of date. ' + fix });
+    }
+    const gap = transactionGap(account, now);
+    if (gap) {
+        const day = formatGraphDate(Date.parse(gap.newest + 'T00:00:00Z'), true);
+        warnings.push({ wholeBank: false, short: 'No new transactions since ' + day,
+            detail: 'its balance changed on ' + gap.moves + ' different days, but its newest transaction is from ' + day +
+                '. The bank may have stopped sending transactions, so recent spending is missing. ' + fix });
+    }
+    return warnings;
 }
 
 // Puts one account from the server into Isar. Returns 'changed', nothing (no change), or a
@@ -708,6 +831,7 @@ function applyIncomingAccount(incoming) {
             changed = true;
         }
         if (noteBalanceRead(existing, Date.now())) changed = true;
+        if (noteBankFeed(existing, readBankFeed(incoming.feed))) changed = true;
         return changed ? 'changed' : null;
     }
 
@@ -727,7 +851,8 @@ function applyIncomingAccount(incoming) {
         balance: incoming.balance,
         currency: currency,
         balanceType: incoming.balanceType,
-        historySource: 'bank'
+        historySource: 'bank',
+        ...(readBankFeed(incoming.feed) ? { bankFeed: readBankFeed(incoming.feed) } : {})
     }));
     return 'changed';
 }

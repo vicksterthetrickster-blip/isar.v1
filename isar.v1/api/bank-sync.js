@@ -81,7 +81,22 @@ async function syncConnection(connection, request, user) {
         }
         results.push(entry);
     }
+    await addBankFeed(results, provider, connection, request, user);
     return results;
+}
+
+// How fresh the bank's data is (providers that report it: BankSync). Asked once per bank, and
+// only when a balance was read, then sent with each of its accounts as `feed`. The app warns
+// when it's old (bankconnect.js). Failing to find out is not a problem to show: the balances stay.
+async function addBankFeed(results, provider, connection, request, user) {
+    const read = results.filter(entry => typeof entry.balance === 'number' && !entry.error);
+    if (!read.length || !provider || !provider.bankFeed) return;
+    try {
+        const feed = await provider.bankFeed({ connection, request, user });
+        if (feed && typeof feed === 'object') read.forEach(entry => { entry.feed = feed; });
+    } catch (e) {
+        console.error('[isar api] bankFeed failed:', (e && (e.status || e.name)) || 'error');   // the kind only, never the reply
+    }
 }
 
 // An account the bank leaves out of ONE answer isn't gone: aggregators sometimes send a short

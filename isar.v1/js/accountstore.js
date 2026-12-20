@@ -41,6 +41,7 @@
  * @property {string} [txCoveredFrom]        YYYY-MM-DD
  * @property {string} [balanceType]
  * @property {{date: string, balance: number, total: number}} [anchorDay]
+ * @property {{status: string|null, asOf: number|null, retrievedAt: number|null}} [bankFeed]  how fresh the bank's data is (bankconnect.js)
  * @property {boolean} [userLinked]
  */
 
@@ -54,7 +55,8 @@ const ACCOUNT_FIELDS = [
     'connectionId', 'bankCountry',                      // which bank login; groups a bank's accounts (accounts.js)
     'parentName', 'currencyFixed',                      // card it belongs to; a currency you set yourself
     'transactions', 'txFetchedAt', 'txCompleteAt', 'txTruncated', 'txError',
-    'txCoveredFrom', 'balanceType', 'anchorDay'         // past balances from transactions (bankconnect.js)
+    'txCoveredFrom', 'balanceType', 'anchorDay',        // past balances from transactions (bankconnect.js)
+    'bankFeed'                                          // how fresh the bank's data is (bankconnect.js)
 ];
 
 /**
