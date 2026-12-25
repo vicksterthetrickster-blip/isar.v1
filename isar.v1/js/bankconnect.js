@@ -813,6 +813,10 @@ function applyIncomingAccount(incoming) {
 
     if (existing) {
         let changed = false;
+        // The server renamed the account (Enable Banking's own name for it is the holder's full
+        // name, so it's now named after the bank: api/_provider-enablebanking.js). The old name is
+        // swapped only while it is still the one the bank gave: a name you typed (Edit) stays.
+        if (incoming.replacesName && incoming.name && existing.name === incoming.replacesName) { existing.name = String(incoming.name); changed = true; }
         if ((incoming.parent || undefined) !== existing.parentName) { existing.parentName = incoming.parent || undefined; changed = true; }
         if (existing.logoUrl !== incoming.logo) { existing.logoUrl = incoming.logo; changed = true; }
         // Which bank login it belongs to, so the home list shows one row per bank (accounts.js).

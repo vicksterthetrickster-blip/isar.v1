@@ -62,6 +62,13 @@ async function syncConnection(connection, request, user) {
     const results = [];
     for (const account of accounts) {
         const entry = { ...base, uid: account.uid, name: account.name, parent: account.parentName || null, currency: upper(account.currency) };
+        // A provider whose own account name isn't a label (Enable Banking: the holder's full
+        // name) names the account itself. The old name goes along as `replacesName`, so the app
+        // swaps it out only where you haven't renamed the account (bankconnect.js).
+        if (provider && provider.accountName) {
+            entry.name = provider.accountName({ connection, account, user });
+            if (account.name && account.name !== entry.name) entry.replacesName = account.name;
+        }
         if (account.missingSince) {
             // Left out of the bank's latest list: the app keeps it (and its history) with its last
             // balance and says so, until it's back or the grace period runs out.

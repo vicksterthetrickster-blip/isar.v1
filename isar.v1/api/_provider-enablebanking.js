@@ -152,6 +152,17 @@ export async function completeConnect({ code }) {
     };
 }
 
+// --- What an account is called in Isar ---
+// Enable Banking's `name` for an account is the account HOLDER's name ("Account holder(s) name"
+// in its API reference), so for a personal account it is the person's own full name, not a label
+// for the account. Isar showed an imagin account under its owner's full name (25 Dec). So an
+// Enable Banking account is named after its bank ("imagin"), like BankSync's Revolut accounts,
+// which come without names. The saved `name` is left as it is: bank-sync.js sends it as
+// `replacesName`, so the app can swap the old name out unless you renamed the account yourself.
+export function accountName({ connection }) {
+    return (connection && connection.bank_name) || 'Bank';
+}
+
 // --- Balances ---
 // Banks report several balance "types"; these mean the everyday balance, most useful first.
 // CLAV = available, CLBD = booked, XPCD = expected.
