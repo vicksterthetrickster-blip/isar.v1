@@ -369,6 +369,7 @@ const BANK_TX_OVERLAP_DAYS = 10;
 const BANK_TX_RETRY_MS = 30 * 60 * 1000;     // after a refusal, wait before asking the bank again
 const bankTxFailedAt = {};                     // account uid -> when its last read failed (this visit)
 const bankTxSkipped = {};                      // account uid -> entries the last read couldn't use (this visit)
+const bankTxEmptyReply = {};                   // account uid -> true when the last read was a suspicious empty list (this visit)
 
 function isoDaysAgo(days) {
     const day = new Date();
@@ -396,7 +397,10 @@ function bankTxStartDate(account) {
 //   - Saved transactions from `from` on are dropped when the list is complete (the bank's list
 //     is the truth for those days), but kept when it was cut short (`truncated`), so a partial
 //     list never deletes anything.
+//   - An EMPTY list that would wipe saved booked transactions is treated like a cut-short one:
+//     nothing is deleted (see emptyReplyWouldWipe).
 function mergeBankTransactions(saved, incoming, from, truncated) {
+    if (emptyReplyWouldWipe(saved, incoming, from, truncated)) truncated = true;
     const incomingIds = new Set(incoming.map(t => t && t.id).filter(Boolean));
     const kept = (saved || []).filter(t => {
         if (!t) return false;
@@ -405,6 +409,22 @@ function mergeBankTransactions(saved, incoming, from, truncated) {
         return t.date < from && t.category !== 'Pending';
     });
     return kept.concat(incoming);
+}
+
+// The empty-answer guard (25 Dec). True when the bank called its list complete but sent NOTHING,
+// while Isar already has BOOKED transactions saved from `from` on. Booked payments never vanish
+// from a bank's records, so an empty list for those days is a glitch (a frozen feed, a provider
+// outage, a mixed-up account), not the truth. Trusting it deleted real history without a word.
+// Then nothing saved is deleted, the read doesn't count as complete (txCompleteAt stays, so the
+// next read covers these days again), and the bank problems list says so.
+// Only saved PENDING transactions in the window: not a glitch (a pending payment can be
+// cancelled), so they go as before. An account with nothing saved there: an empty list is fine.
+// A list with SOME transactions is trusted as before, even if saved ones are missing from it:
+// a pending payment comes back booked under a new id, so keeping "missing" ones would count
+// it twice.
+function emptyReplyWouldWipe(saved, incoming, from, truncated) {
+    if (truncated || incoming.length) return false;
+    return (saved || []).some(t => t && typeof t.date === 'string' && t.date >= from && t.category !== 'Pending');
 }
 
 async function syncBankTransactions(account) {
@@ -432,11 +452,16 @@ async function syncBankTransactions(account) {
             const truncated = data.truncated === true;
             // Bank entries the server couldn't read safely (e.g. no in/out marker): told, never hidden.
             bankTxSkipped[key] = Array.isArray(data.skipped) ? data.skipped.filter(s => typeof s === 'string' && s) : [];
+            const suspectEmpty = emptyReplyWouldWipe(account.transactions, incoming, from, truncated);
+            bankTxEmptyReply[key] = suspectEmpty;
             account.transactions = mergeBankTransactions(account.transactions, incoming, from, truncated);
+            // Still counts as a read (so the bank isn't asked again before BANK_TX_REFRESH_MS).
             account.txFetchedAt = Date.now();
             // A cut-short list isn't a complete read, so the next read starts from the last complete one.
+            // A suspicious empty list isn't either, but it doesn't mark the saved list as cut short:
+            // nothing new is missing from it, and its past balances can still be worked out.
             if (truncated) account.txTruncated = true;
-            else { account.txCompleteAt = account.txFetchedAt; delete account.txTruncated; }
+            else if (!suspectEmpty) { account.txCompleteAt = account.txFetchedAt; delete account.txTruncated; }
             if (first) account.txCoveredFrom = isoDaysAgo(BANK_TX_SURE_DAYS);
             delete account.txError;
             delete bankTxFailedAt[key];
@@ -659,6 +684,9 @@ function bankTransactionProblems(account, now = Date.now()) {
     }
     const skipped = bankTxSkipped[account.provider + ':' + account.bankAccountId] || [];
     if (skipped.length) problems.push(label + 'some transactions couldn\'t be read and aren\'t counted: ' + skipped.join('; '));
+    if (bankTxEmptyReply[account.provider + ':' + account.bankAccountId]) {
+        problems.push(label + 'the bank sent no transactions for days where Isar already has some, so the saved ones were kept. Isar asks again at the next update.');
+    }
     if (account.txError && account.txError !== 'consent_expired' && navigator.onLine !== false) {
         problems.push(label + 'couldn\'t read its transactions: ' + account.txError);
     }

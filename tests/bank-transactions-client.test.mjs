@@ -109,12 +109,112 @@ test('F3: a truncated reply is marked, isn\'t a complete read, and past balances
     assert.equal(app.rebuildHistoryFromTransactions(account, true), false);
     assert.deepEqual(plain(account.history), [{ date: today, balance: 500 }]);
 
-    // The next complete reply clears the mark.
-    app.callServer = async () => ({ ok: true, truncated: false, transactions: [] });
+    // The next complete reply clears the mark. (It sends `n` again: an EMPTY list would now be
+    // held back by the empty-answer guard, since `n` is a booked transaction in its window.)
+    app.callServer = async () => ({ ok: true, truncated: false, transactions: [{ id: 'n', date: today, amount: -1 }] });
     account.txFetchedAt = Date.now() - 7 * 60 * 60 * 1000;
     await app.syncBankTransactions(account);
     assert.equal(account.txTruncated, undefined);
     assert.ok(account.txCompleteAt > Date.now() - DAY);
+});
+
+// --- Fix 2 (25 Dec): the empty-answer guard ---
+// A "complete" list with nothing in it used to delete every saved transaction in its window.
+
+test('guard: an empty complete list keeps the saved transactions in its window', () => {
+    const app = loadBrowser(APP_FILES);
+    const saved = [
+        { id: 'old', date: '2026-11-01', amount: -10 },
+        { id: 'b1', date: '2026-11-12', amount: -5 },
+        { id: 'p1', date: '2026-11-13', amount: -7, category: 'Pending' }
+    ];
+    assert.deepEqual(plain(app.mergeBankTransactions(saved, [], '2026-11-10', false)).map(t => t.id), ['old', 'b1', 'p1']);
+    assert.equal(app.emptyReplyWouldWipe(saved, [], '2026-11-10', false), true);
+});
+
+test('guard: a list with transactions still replaces its window, as before', () => {
+    const app = loadBrowser(APP_FILES);
+    const saved = [
+        { id: 'old', date: '2026-11-01', amount: -10 },
+        { id: 'b1', date: '2026-11-12', amount: -5 }                          // not in the new list: dropped
+    ];
+    const incoming = [{ id: 'b2', date: '2026-11-14', amount: -9 }];
+    assert.deepEqual(plain(app.mergeBankTransactions(saved, incoming, '2026-11-10', false)).map(t => t.id), ['old', 'b2']);
+});
+
+test('guard: a pending payment booked under a new id is counted once', () => {
+    const app = loadBrowser(APP_FILES);
+    const saved = [{ id: 'p1', date: '2026-11-12', amount: -40, category: 'Pending' }];
+    const incoming = [{ id: 'b1', date: '2026-11-13', amount: -40 }];        // p1, now booked
+    const merged = plain(app.mergeBankTransactions(saved, incoming, '2026-11-10', false));
+    assert.deepEqual(merged.map(t => t.id), ['b1']);
+    assert.equal(merged.reduce((s, t) => s + t.amount, 0), -40);
+});
+
+test('guard: only pending transactions in the window aren\'t a glitch, so an empty list removes them', () => {
+    const app = loadBrowser(APP_FILES);
+    const saved = [
+        { id: 'old', date: '2026-11-01', amount: -10 },                        // before the window: kept
+        { id: 'p1', date: '2026-11-12', amount: -40, category: 'Pending' }     // cancelled since
+    ];
+    assert.equal(app.emptyReplyWouldWipe(saved, [], '2026-11-10', false), false);
+    assert.deepEqual(plain(app.mergeBankTransactions(saved, [], '2026-11-10', false)).map(t => t.id), ['old']);
+});
+
+test('guard: a cut-short list works as before (keeps everything, marked truncated)', async () => {
+    const app = loadBrowser(APP_FILES);
+    const saved = [{ id: 'a', date: '2026-11-12', amount: -5 }];
+    assert.equal(app.emptyReplyWouldWipe(saved, [], '2026-11-10', true), false);
+    assert.deepEqual(plain(app.mergeBankTransactions(saved, [], '2026-11-10', true)).map(t => t.id), ['a']);
+
+    const today = app0Today();
+    const { app: app2 } = appWithServer([{ ok: true, truncated: true, transactions: [] }]);
+    const completeAt = Date.now() - 2 * DAY;
+    const account = { provider: 'banksync', bankAccountId: 'u1', bankName: 'Bank', name: 'Main', currency: 'AUD', txFetchedAt: Date.now() - 7 * 60 * 60 * 1000,
+        txCompleteAt: completeAt, transactions: [{ id: 'a', date: today, amount: -5, currency: 'AUD' }] };
+    await app2.syncBankTransactions(account);
+    assert.equal(account.txTruncated, true);
+    assert.equal(account.txCompleteAt, completeAt);
+    assert.deepEqual(plain(account.transactions).map(t => t.id), ['a']);
+    assert.doesNotMatch(app2.bankTransactionProblems(account).join(), /sent no transactions/);
+});
+
+test('guard: an account with genuinely no transactions takes an empty list as a normal complete read', async () => {
+    const { app } = appWithServer([{ ok: true, truncated: false, transactions: [] }]);
+    const account = { provider: 'enablebanking', bankAccountId: 'u1', bankName: 'Bank', name: 'Savings',
+        txFetchedAt: Date.now() - 7 * 60 * 60 * 1000, txCompleteAt: Date.now() - 2 * DAY, transactions: [] };
+    assert.equal(await app.syncBankTransactions(account), true);
+    assert.deepEqual(plain(account.transactions), []);
+    assert.ok(account.txCompleteAt > Date.now() - DAY, 'a complete read');
+    assert.deepEqual(plain(app.bankTransactionProblems(account)), []);
+});
+
+test('guard: in a sync, an empty list keeps the saved ones, isn\'t a complete read, and is listed as a problem', async () => {
+    const today = app0Today();
+    const { app, asked } = appWithServer([
+        { ok: true, truncated: false, transactions: [] },
+        { ok: true, truncated: false, transactions: [{ id: 'b1', date: today, amount: -5 }, { id: 'b2', date: today, amount: -6 }] }
+    ]);
+    app.navigator.onLine = true;
+    const completeAt = Date.now() - 2 * DAY;
+    const account = { provider: 'banksync', bankAccountId: 'u1', bankName: 'Revolut', name: 'Main', currency: 'AUD',
+        txFetchedAt: Date.now() - 7 * 60 * 60 * 1000, txCompleteAt: completeAt,
+        transactions: [{ id: 'old', date: '2026-01-05', amount: -1, currency: 'AUD' }, { id: 'b1', date: today, amount: -5, currency: 'AUD' }] };
+
+    assert.equal(await app.syncBankTransactions(account), true);
+    assert.deepEqual(plain(account.transactions).map(t => t.id), ['old', 'b1'], 'nothing deleted');
+    assert.equal(account.txCompleteAt, completeAt, 'the last complete read stays as it was');
+    assert.equal(account.txTruncated, undefined, 'not marked as cut short');
+    assert.ok(account.txFetchedAt > Date.now() - 60 * 1000, 'still counts as a read, so the bank isn\'t asked again at once');
+    assert.match(app.bankTransactionProblems(account).join(), /^Revolut · Main: the bank sent no transactions for days where Isar already has some/);
+
+    // The next read starts from the last complete one again, and a real list clears the note.
+    account.txFetchedAt = Date.now() - 7 * 60 * 60 * 1000;
+    await app.syncBankTransactions(account);
+    assert.equal(fromOf(asked[1]), fromOf(asked[0]));
+    assert.deepEqual(plain(account.transactions).map(t => t.id), ['old', 'b1', 'b2']);
+    assert.ok(account.txCompleteAt > Date.now() - DAY);
+    assert.doesNotMatch(app.bankTransactionProblems(account).join(), /sent no transactions/);
 });
 
 // --- F4: the day of the first balance ---
