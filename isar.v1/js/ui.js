@@ -4,9 +4,9 @@
 // Only defines functions; main.js calls the init* functions on start-up.
 
 // --- Drop-down menus ---
-// Each menu with the element that opens it. Tapping anywhere else closes it.
+// Each menu with the element(s) that open it. Tapping anywhere else closes it.
 const MENU_TRIGGERS = [
-    ['curr-menu', 'curr-btn'],
+    ['curr-menu', 'curr-btn', 'exposure-curr-btn'],   // Home's currency button and the Globe's "Measured in" pill
     ['acct-curr-menu', 'acct-curr-btn'],
     ['bank-results', 'bank-search'],
     ['leak-menu', 'leak-btn']
@@ -22,9 +22,10 @@ function initDismissMenus() {
     initKeyboardAccess();
     initSheetGestures();
     document.addEventListener('pointerdown', e => {
-        MENU_TRIGGERS.forEach(([menuId, triggerId]) => {
-            const menu = document.getElementById(menuId), trigger = document.getElementById(triggerId);
-            if (!menu || menu.contains(e.target) || (trigger && trigger.contains(e.target))) return;
+        MENU_TRIGGERS.forEach(([menuId, ...triggerIds]) => {
+            const menu = document.getElementById(menuId);
+            const onTrigger = triggerIds.some(id => { const t = document.getElementById(id); return t && t.contains(e.target); });
+            if (!menu || menu.contains(e.target) || onTrigger) return;
             if (menuId === 'bank-results') menu.style.display = 'none';
             else menu.classList.remove('open');
         });

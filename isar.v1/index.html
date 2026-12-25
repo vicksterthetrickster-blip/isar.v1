@@ -135,13 +135,23 @@
                 <div id="globe-note" class="info-note amount"></div>
 
                 <div id="exposure-card" class="card" style="padding: 16px; gap: 10px;">
-                    <div style="font-size: 0.875rem; font-weight: 700;">What if a currency moves?</div>
-                    <div id="exposure-controls" style="display: flex; flex-direction: column; gap: 10px;">
+                    <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;">
+                        <div style="font-size: 0.875rem; font-weight: 700; padding-top: 6px;">Currency risk</div>
+                        <!-- The display currency, which the risk is measured in. The pill opens Home's own currency
+                             menu (rates.js, toggleCurrencyMenu moves it here), so there's still only one setting. -->
+                        <div class="exposure-curr-wrap">
+                            <button id="exposure-curr-btn" class="exposure-pill tap-target interactive-btn" onclick="toggleCurrencyMenu(this)" aria-label="Display currency: AUD. Change">Measured in <span id="exposure-curr-code">AUD</span> <span aria-hidden="true">▾</span></button>
+                            <div class="exposure-hint">Changes your display currency everywhere.</div>
+                        </div>
+                    </div>
+                    <div id="exposure-controls" style="display: flex; flex-direction: column; gap: 6px;">
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <select id="exposure-currency" class="exposure-select" aria-label="Currency" onchange="setExposureCurrency(this.value)"></select>
-                            <input id="exposure-move" class="exposure-slider" type="range" min="-30" max="30" step="5" value="-10" oninput="setExposureMove(this.value)" aria-label="Change in the currency's value">
-                            <span id="exposure-move-label" class="exposure-label"></span>
+                            <input id="exposure-move" class="exposure-slider" type="range" min="-20" max="20" step="1" value="-5" oninput="setExposureMove(this.value)" aria-label="Change in the currency's value">
+                            <span id="exposure-move-label" class="exposure-label amount"></span>
                         </div>
+                        <!-- A sense of scale for the slider (rough, for big currencies), not a forecast -->
+                        <div class="exposure-hint">A typical year: ±5–10%. Rare shocks: 20%+.</div>
                     </div>
                     <div id="exposure-result" class="amount" style="font-size: 0.875rem; color: var(--c-text-2); line-height: 1.45;"></div>
                     <!-- Says plainly that this is arithmetic on a number you chose, not a forecast -->

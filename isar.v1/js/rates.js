@@ -273,8 +273,22 @@ function currencyOptionsHTML(selected) {
         c.flag + ' ' + c.code + ' · ' + c.name + '</option>').join('');
 }
 
-function toggleCurrencyMenu() {
-    document.getElementById('curr-menu').classList.toggle('open');
+// The one display-currency menu. It lives on Home's net-worth card; the Globe's "Measured in"
+// pill passes itself as `anchor`, and the menu moves next to it (so it shows on the Globe tab
+// and comes right after the pill for the keyboard). Home's button moves it back.
+let currMenuHome = null;                     // where the menu sits on Home: { parent, next }
+function toggleCurrencyMenu(anchor) {
+    const menu = document.getElementById('curr-menu');
+    if (!currMenuHome) currMenuHome = { parent: menu.parentElement, next: menu.nextSibling };
+    const place = anchor ? anchor.parentElement : currMenuHome.parent;
+    if (menu.parentElement !== place) {
+        menu.classList.remove('open');
+        if (anchor) place.appendChild(menu);
+        else place.insertBefore(menu, currMenuHome.next);
+    }
+    menu.classList.toggle('open');
+    // On a phone the pill can sit low on the screen: bring the whole menu into view (no animation)
+    if (anchor && menu.classList.contains('open') && menu.scrollIntoView) menu.scrollIntoView({ block: 'nearest' });
 }
 
 // Every menu value is the sum of all account balances, converted from each

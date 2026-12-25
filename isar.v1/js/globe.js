@@ -38,7 +38,7 @@ let globeFrame = null, globeLastTime = 0;
 let globeRunning = false;               // the Globe tab is on screen (startGlobe / stopGlobe)
 let globeBackdrop = null;               // { key, canvas }: the sphere and its glow, drawn once per size
 let globeHoldings = null;               // getHoldings(), worked out when the tab is drawn, not every frame
-let exposureCurrency = null, exposureMove = -10;
+let exposureCurrency = null, exposureMove = -5;
 
 function toSpherePoint(lat, lon) {
     const la = lat * Math.PI / 180, lo = lon * Math.PI / 180;
@@ -402,6 +402,9 @@ function renderExposure(holdings) {
     document.getElementById('exposure-card').hidden = !holdings.length;
     document.getElementById('exposure-controls').hidden = !others.length;
     document.getElementById('exposure-note').hidden = !others.length;
+    // The pill says which currency the risk is measured in (the display currency)
+    document.getElementById('exposure-curr-code').innerText = activeCurrency;
+    document.getElementById('exposure-curr-btn').setAttribute('aria-label', 'Display currency: ' + activeCurrency + '. Change');
     if (!others.length) {
         document.getElementById('exposure-result').innerText = 'All your money is in ' + activeCurrency + ', so exchange rates can\'t change your net worth in ' + activeCurrency + '.';
         return;
@@ -411,8 +414,10 @@ function renderExposure(holdings) {
     document.getElementById('exposure-currency').innerHTML = others.map(h =>
         '<option value="' + h.code + '"' + (h.code === exposureCurrency ? ' selected' : '') + '>' + CURRENCY_META[h.code].flag + ' ' + h.code + '</option>'
     ).join('');
+    const moveLabel = formatPercent(exposureMove, { sign: 'always', decimals: 0 });
     document.getElementById('exposure-move').value = exposureMove;
-    document.getElementById('exposure-move-label').innerText = formatPercent(exposureMove, { sign: 'always', decimals: 0 });
+    document.getElementById('exposure-move').setAttribute('aria-valuetext', moveLabel);   // read out as "−5%", not "-5"
+    document.getElementById('exposure-move-label').innerText = moveLabel;
 
     // A debt in the same currency cancels out part of the effect, so it's counted here
     const owed = ACCOUNTS.filter(a => isDebt(a) && a.currency === exposureCurrency)
