@@ -57,6 +57,7 @@ function startApp() {
     initScreenTransitions();
     initSwipeBack();
     initPullToRefresh();
+    initViewportFit();                  // the app fits above the iPhone keyboard (ui.js)
     initGlobe();
     refreshRateHistory();
     // The daily summary waits for live rates, so it compares real numbers.

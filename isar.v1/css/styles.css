@@ -165,12 +165,19 @@
             html, body { background: var(--c-bg) !important; }
             /* Pinned to the four edges of the screen. (Centring it inside <body> cut off the top and
                bottom on iPhone, where the home-screen app's body is shorter than the real screen.) */
+            /* --vv-top / --vv-bottom (ui.js, fitToScreen): the strips of the page that can't be seen,
+               e.g. behind the iPhone keyboard. The app fits the part that can, so a pop-up sits on
+               top of the keyboard and the tab bar is never cut off. Both are 0 normally. */
             .phone-frame {
-                position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+                position: fixed; top: var(--vv-top, 0px); right: 0; bottom: var(--vv-bottom, 0px); left: 0;
                 width: auto; max-width: none;
                 height: auto; max-height: none;
                 border: none; border-radius: 0; box-shadow: none;
             }
+            /* While the keyboard is up: the tab bar stays behind it like in iOS apps (instead of riding
+               on top of it), and a sheet doesn't keep room for the home bar, which the keyboard covers. */
+            .phone-frame.keyboard-open > .nav-bar { visibility: hidden; }
+            .phone-frame.keyboard-open .sheet { padding-bottom: 16px; }
             .header { flex-shrink: 0; padding: calc(14px + env(safe-area-inset-top)) 20px 16px; }
             /* The tab bar's background runs to the very bottom of the screen; only its padding changes.
                The home-bar area (safe-area-inset-bottom) is ~34px, but the home-bar LINE only uses the

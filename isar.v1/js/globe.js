@@ -312,16 +312,19 @@ function selectGlobeCurrency(code) {
 
 // Dragging turns the globe in any direction. Because a finger on the globe can't also scroll,
 // the page scrolls from anywhere else. A tap that didn't move selects the marker under it.
+// Only the first finger turns it (globeDrag.id). A second finger is ignored, so it can't make the
+// globe jump between two fingers or fling it away; a touch with two fingers is never a tap or a flick.
 function initGlobe() {
     const canvas = document.getElementById('globe-canvas');
     canvas.addEventListener('pointerdown', e => {
-        globeDrag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, xs: [], ys: [] };
+        if (globeDrag) { globeDrag.multi = true; return; }     // a second finger: not a tap, not a flick
+        globeDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, multi: false, xs: [], ys: [] };
         globeFlick = null;                              // a touch stops a coasting globe
         canvas.setPointerCapture(e.pointerId);          // keeps the drag going if the finger leaves the globe
         requestGlobeFrame();
     });
     canvas.addEventListener('pointermove', e => {
-        if (!globeDrag) return;
+        if (!globeDrag || e.pointerId !== globeDrag.id) return;
         if (!globeDrag.moved) {
             if (Math.hypot(e.clientX - globeDrag.startX, e.clientY - globeDrag.startY) < GLOBE_DRAG_START) return;
             globeDrag.moved = true;
@@ -336,10 +339,11 @@ function initGlobe() {
         requestGlobeFrame();
     });
     canvas.addEventListener('pointerup', e => {
-        const tapped = globeDrag && !globeDrag.moved;
+        if (!globeDrag || e.pointerId !== globeDrag.id) return;       // a second finger lifting
+        const tapped = !globeDrag.moved && !globeDrag.multi;
         // A drag that ends moving keeps its speed (the finger's speed over its last moves), unless
         // less motion was asked for: then it stops where the finger left it
-        if (globeDrag && globeDrag.moved && !prefersReducedMotion()) {
+        if (globeDrag.moved && !globeDrag.multi && !prefersReducedMotion()) {
             const now = performance.now();
             const spin = -releaseVelocity(globeDrag.xs, now) * GLOBE_DRAG_SPEED;
             const tilt = releaseVelocity(globeDrag.ys, now) * GLOBE_DRAG_SPEED;
@@ -359,7 +363,9 @@ function initGlobe() {
         });
         if (nearest) selectGlobeCurrency(nearest);
     });
-    canvas.addEventListener('pointercancel', () => { globeDrag = null; });
+    canvas.addEventListener('pointercancel', e => {
+        if (globeDrag && e.pointerId === globeDrag.id) { globeDrag = null; requestGlobeFrame(); }
+    });
 }
 
 // --- Under the globe: the list of places, and the currency move calculator ---

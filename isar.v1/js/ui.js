@@ -260,6 +260,7 @@ function openModal(html, alert) {
         overlay.inert = false;
         box.style.transform = '';
         box.style.animation = '';
+        box.scrollTop = 0;
     }
     box.innerHTML = html;
     modalEdited = false;                                // new content: nothing typed in it yet
@@ -269,7 +270,9 @@ function openModal(html, alert) {
     else box.removeAttribute('aria-labelledby');
     document.getElementById('secure-modal').style.display = 'flex';
     const first = box.querySelector('input, select, textarea') || box.querySelector('button');
-    if (first) first.focus();
+    // preventScroll: the sheet is still below the screen while it rises, and iPhone would otherwise
+    // shift the whole app to show the box. fitToScreen lifts the sheet above the keyboard instead.
+    if (first) first.focus({ preventScroll: true });
 }
 
 // Closes the pop-up, puts focus back, then shows the next waiting notice (if any).
@@ -330,6 +333,10 @@ function finishModalTask(ticket) {
 // They stretch a little (rubber band) and spring back, so nothing is decided or lost by accident.
 // Cancel, Escape and Save still close them.
 const SHEET_DRAG_START_PX = 10;
+// The top strip of the sheet, around its grab handle: a drag from here always moves the sheet,
+// even if the sheet's own content is scrolled (like iOS). 36px: the 12px gap, the 5px handle, and
+// the start of the gap under it, so a thumb can find it.
+const SHEET_HANDLE_PX = 36;
 
 function sheetNeedsAnswer() {
     return !!pendingConfirm || modalEdited || modalBusyTicket === sheetCloseToken ||
@@ -338,7 +345,7 @@ function sheetNeedsAnswer() {
 
 function initSheetGestures() {
     const overlay = document.getElementById('secure-modal'), box = document.getElementById('modal-content-box');
-    let startY = null, startX = 0, y = 0, height = 1, dragging = false, samples = [], swallowClick = false;
+    let startY = null, startX = 0, y = 0, height = 1, dragging = false, samples = [], swallowClick = false, fromHandle = false;
     const place = px => { y = Math.max(0, px); box.style.transform = y ? 'translateY(' + y + 'px)' : ''; };
     // Confirmations stretch less and less (rubber band); others follow the finger exactly
     const follow = d => (sheetNeedsAnswer() ? rubberBand(d, height) : d);
@@ -360,10 +367,12 @@ function initSheetGestures() {
 
     box.addEventListener('touchstart', e => {
         startY = null;
-        if (e.touches.length !== 1 || !isModalOpen() || box.scrollTop > 0) return;
+        if (e.touches.length !== 1 || !isModalOpen()) return;
+        const t = e.touches[0];
+        fromHandle = t.clientY - box.getBoundingClientRect().top < SHEET_HANDLE_PX;
+        if (box.scrollTop > 0 && !fromHandle) return;  // scrolled down: this touch scrolls the sheet's content
         if (stopSheetSpring) { stopSheetSpring(); stopSheetSpring = null; }   // caught while springing back
         else y = 0;                                     // at rest (a new pop-up starts in place)
-        const t = e.touches[0];
         height = box.offsetHeight || 1;
         startX = t.clientX;
         startY = t.clientY - fingerFor(y);
@@ -378,8 +387,12 @@ function initSheetGestures() {
         const d = t.clientY - startY;
         if (!dragging) {
             const sideways = Math.abs(t.clientX - startX);
+            // iPhone decides on the FIRST move whether it scrolls; after that it ignores
+            // preventDefault. So a downward move is claimed at once, before the 10px test: at the top
+            // (or on the handle) pulling down can't scroll the sheet's content anyway.
+            if (d > 0 && d >= sideways && e.cancelable) e.preventDefault();
             if (Math.max(Math.abs(d), sideways) < SHEET_DRAG_START_PX) return;
-            if (d <= sideways || box.scrollTop > 0) { startY = null; return; }   // a scroll or a sideways move
+            if (d <= sideways || (box.scrollTop > 0 && !fromHandle)) { startY = null; return; }   // a scroll or a sideways move
             dragging = true;
             box.style.animation = 'none';               // the rise-in mustn't fight the finger
         }
@@ -406,6 +419,68 @@ function initSheetGestures() {
     };
     box.addEventListener('touchend', finish);
     box.addEventListener('touchcancel', finish);
+}
+
+// --- The on-screen keyboard, and a screen iPhone leaves short (iPhone fixes, 25 Dec 2026) ---
+// On iPhone the keyboard doesn't make the page shorter: it covers the bottom of it, so a pop-up
+// sheet sat behind it, and iPhone shifted the whole app to show the text box. Some iOS versions
+// also leave the visible area short or shifted after the keyboard closes (Apple developer forums
+// thread 800125, WebKit bug 297779), which cut off the tab bar until the app was closed.
+// So the app is fitted to the part of the screen you can actually see (window.visualViewport):
+// --vv-top and --vv-bottom on .phone-frame (styles.css), .keyboard-open while the keyboard is up.
+const KEYBOARD_MIN_PX = 120;     // a gap this tall at the bottom is the keyboard, not a stuck screen
+
+// Which part of the page can be seen: `top` and `bottom` are the hidden strips (px) above and
+// below it, `keyboard` says the bottom one is the keyboard. While zoomed in (pinch) the visible
+// part is meant to be small, so nothing is fitted then.
+function visibleArea(viewport, pageHeight) {
+    if (!viewport || !(pageHeight > 0) || Math.abs((viewport.scale || 1) - 1) > 0.01) return { top: 0, bottom: 0, keyboard: false };
+    const top = Math.max(0, Math.round(viewport.offsetTop || 0));
+    const bottom = Math.max(0, Math.round(pageHeight - (viewport.offsetTop || 0) - viewport.height));
+    return { top, bottom, keyboard: bottom >= KEYBOARD_MIN_PX };
+}
+
+// Keeps the text box you're typing in visible inside the sheet, above the keyboard. Only the
+// sheet's own content scrolls, never the app behind it.
+function keepFieldInSheet() {
+    const box = document.getElementById('modal-content-box'), field = document.activeElement;
+    if (!box || !field || field === box || !box.contains(field) || !field.getBoundingClientRect) return;
+    const f = field.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (f.bottom > b.bottom - 16) box.scrollTop += f.bottom - b.bottom + 16;
+    else if (f.top < b.top + 16) box.scrollTop -= b.top + 16 - f.top;
+}
+
+// Fits the app to the visible screen now. With no keyboard, anything iPhone scrolled to show a
+// text box is put back to the top: nothing in Isar's frame is meant to scroll as a whole.
+function fitToScreen() {
+    const frame = document.querySelector('.phone-frame');
+    if (!frame) return;
+    const area = visibleArea(window.visualViewport, window.innerHeight);
+    frame.style.setProperty('--vv-top', area.top + 'px');
+    frame.style.setProperty('--vv-bottom', area.bottom + 'px');
+    frame.classList.toggle('keyboard-open', area.keyboard);
+    if (area.keyboard) return keepFieldInSheet();
+    if (window.scrollY) window.scrollTo(0, 0);
+    frame.scrollTop = 0;
+}
+
+function initViewportFit() {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let queued = false;
+    const queue = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => { queued = false; fitToScreen(); });
+    };
+    viewport.addEventListener('resize', queue);
+    viewport.addEventListener('scroll', queue);
+    window.addEventListener('resize', queue);
+    // The keyboard closing (a text box losing focus) or coming back to the app re-checks it, after
+    // iPhone has finished moving things (it doesn't always report the last move)
+    document.addEventListener('focusout', () => setTimeout(queue, 150));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(queue, 150); });
+    fitToScreen();
 }
 
 // --- In-app confirmation pop-up ---
