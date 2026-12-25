@@ -82,19 +82,38 @@ function getAddedMarkers(accounts) {
 
 // Draws a dashed line + label for each marker inside the window `layout` (from drawGraph)
 // into the SVG group `groupId`. Labels close together are stacked so they don't overlap.
+// The labels are HTML in the box over the graph (id `groupId + '-labels'`, class
+// .graph-marker-labels), not SVG text: the graph SVG is stretched to fit its card
+// (preserveAspectRatio="none"), which squashed SVG text to ~8px and pulled it sideways (F9).
+const MARKER_ROW_PX = 14;           // one stacked label row: 12px text + a little air
+const MARKER_CLOSE_X = 110;         // labels nearer than this (graph units, about px) stack
+// The Home graph is 60px tall: 3 rows fit (0, 14, 28px + 12px text). Past that, the third row
+// says "+N more added" and the rest keep only their dashed line (Constible review, 25 Dec 2026).
+const MARKER_MAX_ROWS = 3;
+
 function drawAddedMarkers(groupId, layout, markers) {
     const g = document.getElementById(groupId);
     if (!g) return;
+    const labels = document.getElementById(groupId + '-labels');
     const inWindow = layout.points.length ? markers.filter(m => m.t >= layout.t0 && m.t <= layout.t1) : [];
-    let lastX = -Infinity, row = 0;
-    g.innerHTML = inWindow.map(m => {
+    let lastX = -Infinity, row = 0, lastRow = null;
+    const placed = inWindow.map(m => {
         const x = (m.t - layout.t0) / (layout.t1 - layout.t0) * layout.W;
-        row = x - lastX < 70 ? row + 1 : 0;
+        row = x - lastX < MARKER_CLOSE_X ? row + 1 : 0;
         lastX = x;
-        const nearRight = x > layout.W * 0.7;
-        return '<line x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="0" y2="' + layout.H + '" stroke="#71717A" stroke-width="1" stroke-dasharray="3,3" vector-effect="non-scaling-stroke"/>' +
-            '<text x="' + (nearRight ? x - 3 : x + 3).toFixed(1) + '" y="' + (7 + row * 9) + '" font-size="9" fill="#A1A1AA" text-anchor="' + (nearRight ? 'end' : 'start') + '">' + escapeHTML(m.label) + '</text>';
-    }).join('');
+        const nearRight = x > layout.W * 0.7;        // near the right edge the label hangs to the left of its line
+        const share = (nearRight ? layout.W - x : x) / layout.W * 100;
+        const p = { m, x, row, text: m.label, hidden: row >= MARKER_MAX_ROWS, side: (nearRight ? 'right: ' : 'left: ') + `calc(${share.toFixed(2)}% + 3px);` };
+        if (row === MARKER_MAX_ROWS - 1) lastRow = { p, count: 1 };
+        else if (p.hidden) { lastRow.count++; lastRow.p.text = '+' + lastRow.count + ' more added'; }
+        return p;
+    });
+    g.innerHTML = placed.map(p =>
+        '<line x1="' + p.x.toFixed(1) + '" x2="' + p.x.toFixed(1) + '" y1="0" y2="' + layout.H + '" stroke="#71717A" stroke-width="1" stroke-dasharray="3,3" vector-effect="non-scaling-stroke"/>'
+    ).join('');
+    if (labels) labels.innerHTML = placed.filter(p => !p.hidden).map(p =>
+        '<span style="top: ' + (p.row * MARKER_ROW_PX) + 'px; ' + p.side + '">' + escapeHTML(p.text) + '</span>'
+    ).join('');
 }
 
 function graphTitle(prefix, label, clipped, points) {

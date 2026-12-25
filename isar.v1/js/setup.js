@@ -14,6 +14,7 @@ const REGION_CURRENCY = {
 };
 const SETUP_STEPS = ['setup-currency', 'setup-accounts', 'setup-done'];
 let setupCurrency = BASE_CURRENCY;        // the currency picked in step 1
+let setupStep = 0;                        // the step on screen (1-3), 0 before setup opens
 
 function guessHomeCurrency() {
     const languages = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];
@@ -36,11 +37,19 @@ function isSetupOpen() {
 function showSetup() {
     setupCurrency = SAVED.displayCurrency || guessHomeCurrency();
     document.getElementById('setup-screen').hidden = false;
+    setupStep = 0;
     showSetupStep(1);
 }
 
+// Going back a step slides in from the left, going forward from the right, like iOS (F19).
 function showSetupStep(n) {
-    SETUP_STEPS.forEach((id, i) => { document.getElementById(id).hidden = i !== n - 1; });
+    const back = n < setupStep;
+    setupStep = n;
+    SETUP_STEPS.forEach((id, i) => {
+        const view = document.getElementById(id);
+        view.classList.toggle('back', back);
+        view.hidden = i !== n - 1;
+    });
     document.querySelectorAll('.setup-progress span').forEach((dot, i) => dot.classList.toggle('active', i === n - 1));
     if (n === 1) { document.getElementById('setup-currency-search').value = ''; renderSetupCurrencies(); }
     if (n === 2) { document.getElementById('setup-bank-search').value = ''; refreshSetup(); }

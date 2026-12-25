@@ -24,13 +24,16 @@ const GLOBE_TAP_RADIUS = 26;            // how close a tap must be to a marker, 
 const GLOBE_DRAG_START = 5;             // pixels a finger must move before a tap counts as a drag
 const GLOBE_MAX_TILT = 75;              // degrees: stops the globe being turned upside down
 const GLOBE_TURN_TIME = 140;            // ms: how quickly it eases towards a selected place
+const GLOBE_COAST_TIME = 325;           // ms: how quickly a flicked globe slows down (a tuning choice, not Apple's number)
+const GLOBE_COAST_STOP = 2;             // degrees per second: slower than this, the coasting stops
 const GLOBE_LABEL_CLOSE = 12;           // degrees: places closer than this share space, so one label goes below
 
 let globeDots = null;                   // land dots as points on a unit sphere (built on first use)
 let globeSpin = 0, globeTilt = GLOBE_DEFAULT_TILT;       // the point facing you: longitude, latitude
 let globeTarget = null;                 // { spin, tilt } the globe is easing towards
 let globeSelected = null;               // currency code of the selected marker
-let globeDrag = null;                   // { x, y, startX, startY, moved } while a finger is down
+let globeDrag = null;                   // { x, y, startX, startY, moved, xs, ys } while a finger is down
+let globeFlick = null;                  // { spin, tilt } in degrees per second while a flicked globe coasts (F14)
 let globeFrame = null, globeLastTime = 0;
 let globeRunning = false;               // the Globe tab is on screen (startGlobe / stopGlobe)
 let globeBackdrop = null;               // { key, canvas }: the sphere and its glow, drawn once per size
@@ -244,6 +247,15 @@ function globeLoop(time) {
         globeSpin = wrapDegrees(globeSpin + spinGap * ease);
         globeTilt += tiltGap * ease;
         if (Math.abs(spinGap) < 0.05 && Math.abs(tiltGap) < 0.05) globeTarget = null;
+    } else if (globeFlick && !globeDrag) {
+        // Let go mid-flick: it carries on turning and slows to a stop, like a real globe (F14)
+        globeSpin = wrapDegrees(globeSpin + globeFlick.spin * elapsed / 1000);
+        globeTilt += globeFlick.tilt * elapsed / 1000;
+        if (Math.abs(globeTilt) >= GLOBE_MAX_TILT) { globeTilt = Math.sign(globeTilt) * GLOBE_MAX_TILT; globeFlick.tilt = 0; }
+        const slow = Math.exp(-elapsed / GLOBE_COAST_TIME);
+        globeFlick.spin *= slow;
+        globeFlick.tilt *= slow;
+        if (Math.hypot(globeFlick.spin, globeFlick.tilt) < GLOBE_COAST_STOP) globeFlick = null;
     } else if (!globeDrag && !globeSelected && !stayStill) {
         globeSpin = wrapDegrees(globeSpin + GLOBE_SPIN_PER_SECOND * elapsed / 1000);
     }
@@ -257,7 +269,7 @@ function globeLoop(time) {
 // Something on the globe changes from one frame to the next: it's being dragged, it's turning
 // towards a place, or (unless less motion was asked for) it spins, pulses and sends dots along its lines.
 function globeIsMoving() {
-    return !!globeDrag || !!globeTarget || !prefersReducedMotion();
+    return !!globeDrag || !!globeTarget || !!globeFlick || !prefersReducedMotion();
 }
 
 // Draws the globe again soon, if it's on screen and not already being drawn.
@@ -283,6 +295,7 @@ function stopGlobe() {
 // Turns the globe to a currency's home, or lets it spin again if it's tapped a second time.
 function selectGlobeCurrency(code) {
     globeSelected = globeSelected === code ? null : code;
+    globeFlick = null;
     if (globeSelected) {
         const place = CURRENCY_HOMES[code];
         globeTarget = { spin: wrapDegrees(place[1]), tilt: Math.max(-GLOBE_MAX_TILT, Math.min(GLOBE_MAX_TILT, place[0])) };
@@ -302,7 +315,8 @@ function selectGlobeCurrency(code) {
 function initGlobe() {
     const canvas = document.getElementById('globe-canvas');
     canvas.addEventListener('pointerdown', e => {
-        globeDrag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false };
+        globeDrag = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, xs: [], ys: [] };
+        globeFlick = null;                              // a touch stops a coasting globe
         canvas.setPointerCapture(e.pointerId);          // keeps the drag going if the finger leaves the globe
         requestGlobeFrame();
     });
@@ -317,12 +331,22 @@ function initGlobe() {
         globeTilt = Math.max(-GLOBE_MAX_TILT, Math.min(GLOBE_MAX_TILT, globeTilt + (e.clientY - globeDrag.y) * GLOBE_DRAG_SPEED));
         globeDrag.x = e.clientX;
         globeDrag.y = e.clientY;
+        addMoveSample(globeDrag.xs, e.clientX, performance.now());
+        addMoveSample(globeDrag.ys, e.clientY, performance.now());
         requestGlobeFrame();
     });
     canvas.addEventListener('pointerup', e => {
         const tapped = globeDrag && !globeDrag.moved;
+        // A drag that ends moving keeps its speed (the finger's speed over its last moves), unless
+        // less motion was asked for: then it stops where the finger left it
+        if (globeDrag && globeDrag.moved && !prefersReducedMotion()) {
+            const now = performance.now();
+            const spin = -releaseVelocity(globeDrag.xs, now) * GLOBE_DRAG_SPEED;
+            const tilt = releaseVelocity(globeDrag.ys, now) * GLOBE_DRAG_SPEED;
+            if (Math.hypot(spin, tilt) >= GLOBE_COAST_STOP) globeFlick = { spin, tilt };
+        }
         globeDrag = null;
-        if (!tapped) return;
+        if (!tapped) return requestGlobeFrame();
         const box = canvas.getBoundingClientRect(), size = box.width;
         const tapX = e.clientX - box.left, tapY = e.clientY - box.top;
         let nearest = null, nearestGap = GLOBE_TAP_RADIUS;

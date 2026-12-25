@@ -139,7 +139,7 @@ function renderConnectTab() {
                 '<div style="min-width: 0;"><div style="font-size: 0.875rem; font-weight: 600;">' + escapeHTML(a.name) + '</div>' +
                 '<div class="amount" style="font-size: 0.75rem; color: #8A8A93;">' + formatAccountBalance(a) + '</div></div>' +
             '</div>' +
-            '<button class="interactive-btn" data-id="' + escapeHTML(a.id) + '" aria-label="Remove ' + escapeHTML(a.name) + '" onclick="removeLinkedAccount(this.dataset.id)" style="background: #1E1E24; color: #FF4D6D; border: 1px solid #27272A; padding: 6px 12px; border-radius: 8px; font-size: 0.75rem; font-weight: 600;">Remove</button>' +
+            '<button class="interactive-btn tap-target" data-id="' + escapeHTML(a.id) + '" aria-label="Remove ' + escapeHTML(a.name) + '" onclick="removeLinkedAccount(this.dataset.id)" style="background: #1E1E24; color: #FF4D6D; border: 1px solid #27272A; padding: 6px 12px; border-radius: 8px; font-size: 0.75rem; font-weight: 600;">Remove</button>' +
         '</div>'
     ).join('');
 
@@ -149,7 +149,7 @@ function renderConnectTab() {
         '<div class="account-row" style="margin-bottom: 0;">' +
             '<div style="display: flex; align-items: center; gap: 10px;">' + bankIconHTML(b, 32) +
             '<span style="font-size: 0.875rem; font-weight: 600;">' + escapeHTML(b.name) + '</span></div>' +
-            '<button class="interactive-btn" data-index="' + topBanks.indexOf(b) + '" aria-label="Link ' + escapeHTML(b.name) + '" onclick="linkSuggestedBank(Number(this.dataset.index))" style="background: #1E1E24; color: #fff; border: 1px solid #27272A; padding: 6px 12px; border-radius: 8px; font-size: 0.75rem; font-weight: 600;">+ Link</button>' +
+            '<button class="interactive-btn tap-target" data-index="' + topBanks.indexOf(b) + '" aria-label="Link ' + escapeHTML(b.name) + '" onclick="linkSuggestedBank(Number(this.dataset.index))" style="background: #1E1E24; color: #fff; border: 1px solid #27272A; padding: 6px 12px; border-radius: 8px; font-size: 0.75rem; font-weight: 600;">+ Link</button>' +
         '</div>'
     ).join('');
 }
@@ -320,8 +320,8 @@ function promptConnect(bankIndex) {
         // Balance and currency on separate full-width rows: side by side, the long currency
         // names made the picker so wide that the balance box got squashed.
         '<div style="display: flex; flex-direction: column; gap: 8px;">' +
-            '<input id="link-balance" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Current balance" style="width: 100%; background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 14px; color: #fff; font-size: 1.125rem; font-weight: 700; outline: none;">' +
-            '<select id="link-currency" aria-label="Currency" style="width: 100%; background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; color: #fff; font-size: 0.875rem;">' + currencyOptionsHTML(activeCurrency) + '</select>' +
+            '<input id="link-balance" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Current balance" class="form-input" style="width: 100%; padding: 14px; font-size: 1.125rem; font-weight: 700;">' +   // 3:1 edge + green focus edge (F7)
+            '<select id="link-currency" aria-label="Currency" class="form-select">' + currencyOptionsHTML(activeCurrency) + '</select>' +
         '</div>' +
         '<p id="link-error" role="alert" style="display: none; font-size: 0.75rem; color: #FF4D6D; margin-top: -6px;">Enter a balance of 0 or more.</p>' +
         '<div style="display: flex; gap: 10px;">' +
@@ -331,14 +331,15 @@ function promptConnect(bankIndex) {
 }
 
 function finishLinking() {
-    const raw = document.getElementById('link-balance').value.trim();
-    const balance = Number(raw);
-    if (raw === '' || !isFinite(balance) || balance < 0) {
-        document.getElementById('link-error').style.display = 'block';
+    const currency = document.getElementById('link-currency').value;
+    const typed = readMoneyInput(document.getElementById('link-balance').value, { currency });
+    if (typed.error) {
+        const error = document.getElementById('link-error');
+        error.innerText = typed.error;
+        error.style.display = 'block';
         return;
     }
-    const currency = document.getElementById('link-currency').value;
-    addLinkedAccount(selectedBankName, Math.round(balance * 100) / 100, currency);
+    addLinkedAccount(selectedBankName, Math.round(typed.amount * 100) / 100, currency);
     closeModalAndReset();
     showToast(selectedBankName + ' added');
 }

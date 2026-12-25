@@ -183,9 +183,12 @@ function leakChartHTML(bars) {
     const selected = bars[leakSelectedBar];
     const summary = amountsHidden() ? 'amounts hidden'
         : bars.filter(b => b.cost).map(b => b.label + ' ' + formatCurrency(b.cost, activeCurrency)).join(', ');
-    return '<div class="leak-chart" role="img" aria-label="' + escapeHTML('Hidden exchange costs over time: ' + summary) + '">' +
+    // A group, not role="img": an image hides its insides, so screen readers couldn't reach the
+    // bar buttons. Each bar says its own amount (unless amounts are hidden) (F8).
+    const barName = bar => bar.label + (amountsHidden() ? '' : ': ' + (bar.cost ? formatCurrency(bar.cost, activeCurrency) : 'nothing lost'));
+    return '<div class="leak-chart" role="group" aria-label="' + escapeHTML('Hidden exchange costs over time: ' + summary) + '">' +
         bars.map((bar, i) =>
-            '<button class="leak-bar' + (leakSelectedBar === i ? ' selected' : '') + '" title="' + escapeHTML(bar.label) + '" aria-label="' + escapeHTML(bar.label) + '" aria-pressed="' + (leakSelectedBar === i) + '" data-index="' + i + '" onclick="selectLeakBar(Number(this.dataset.index))">' +
+            '<button class="leak-bar' + (leakSelectedBar === i ? ' selected' : '') + '" title="' + escapeHTML(bar.label) + '" aria-label="' + escapeHTML(barName(bar)) + '" aria-pressed="' + (leakSelectedBar === i) + '" data-index="' + i + '" onclick="selectLeakBar(Number(this.dataset.index))">' +
                 '<span style="height: ' + (bar.cost ? Math.max(4, bar.cost / highest * 100) : 0) + '%;"></span>' +
             '</button>'
         ).join('') +

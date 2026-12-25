@@ -255,7 +255,7 @@ function hidePerfScrub() {
 // it from spilling past the card's left/right edge.
 function positionPerfTooltip(x, y) {
     const svg = document.getElementById('perf-graph-svg');
-    const card = svg.parentElement;
+    const card = svg.closest('.card');          // the tooltip's box (the SVG sits in a .graph-wrap inside it)
     const svgRect = svg.getBoundingClientRect();
     const cardRect = card.getBoundingClientRect();
     const tooltip = document.getElementById('perf-tooltip');

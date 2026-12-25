@@ -87,7 +87,8 @@ function setRatesRefreshingUI(on) {
     }
 }
 
-// Numbers ease in after a successful manual refresh.
+// After a successful manual refresh the new numbers fade up briefly from 60% (opacity only, no blur),
+// so the change is noticed but the balance stays readable the whole time.
 function playRefreshAnimations() {
     ['balance-display', 'balance-subtext', 'curr-items'].forEach(id => restartAnimation(document.getElementById(id), 'value-refresh'));
 }
@@ -154,22 +155,26 @@ async function fetchLiveRates(manual) {
         ratesLastFetchFailed = true;
     }
 
-    // Keep the spinner up long enough to read as a deliberate refresh.
-    if (manual) {
-        const wait = MIN_REFRESH_MS - (Date.now() - started);
-        if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-    }
+    // The new numbers go on screen as soon as they arrive: a balance change is never held back (F1).
+    try {
+        revalueHoldings();          // e.g. US shares in an AUD account change value when USD moves
+        recordDailySnapshot();
+        renderPortfolioValue();
+        renderGraph();
+        refreshAccountViews();
+        renderCurrencyMenu();
+        if (manual && succeeded) playRefreshAnimations();
 
-    ratesRefreshing = false;
-    setRatesRefreshingUI(false);
-    revalueHoldings();          // e.g. US shares in an AUD account change value when USD moves
-    recordDailySnapshot();
-    renderPortfolioValue();
-    renderGraph();
-    refreshAccountViews();
-    renderCurrencyMenu();
-    updateRatesStatus();
-    if (manual && succeeded) playRefreshAnimations();
+        // Only the spinner stays up long enough to read as a deliberate refresh.
+        if (manual) {
+            const wait = MIN_REFRESH_MS - (Date.now() - started);
+            if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+        }
+    } finally {
+        ratesRefreshing = false;
+        setRatesRefreshingUI(false);
+        updateRatesStatus();
+    }
 }
 
 // --- Past exchange rates, one set per working day (saved on this device) ---

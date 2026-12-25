@@ -27,7 +27,7 @@
                 <div style="width: 10px; height: 10px; border-radius: 50%; background: var(--c-accent); box-shadow: 0 0 10px var(--c-accent);"></div>
                 <span style="font-size: 1.5rem; font-weight: 800; letter-spacing: -0.5px;">Isar</span>
             </div>
-            <button id="user-avatar" onclick="openProfile()" class="interactive-btn" title="Account &amp; settings" style="width: 38px; height: 38px; border-radius: 50%; background: var(--c-line-soft); display: flex; align-items: center; justify-content: center; font-size: 0.875rem; font-weight: 600; border: 1px solid var(--c-line); color: var(--c-text); padding: 0;"></button>
+            <button id="user-avatar" onclick="openProfile()" class="interactive-btn" title="Account &amp; settings" aria-label="Account and settings" style="width: 38px; height: 38px; border-radius: 50%; background: var(--c-line-soft); display: flex; align-items: center; justify-content: center; font-size: 0.875rem; font-weight: 600; border: 1px solid var(--c-line); color: var(--c-text); padding: 0;"></button>
         </div>
 
         <!-- Scrollable Content Area -->
@@ -76,7 +76,7 @@
                                 <span id="rates-status-text" style="font-size: 0.75rem; color: var(--c-faint); font-weight: 600;">Loading live rates…</span>
                                 <span id="rates-status-sub" style="font-size: 0.75rem; color: var(--c-faint);"></span>
                             </div>
-                            <button id="rates-refresh-btn" class="rates-btn" onclick="event.stopPropagation(); fetchLiveRates(true);" title="Refresh rates">
+                            <button id="rates-refresh-btn" class="rates-btn" onclick="event.stopPropagation(); fetchLiveRates(true);" title="Refresh rates" aria-label="Refresh rates">
                                 <span class="rates-icon"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></span>
                             </button>
                         </div>
@@ -100,6 +100,7 @@
                         <span style="color: var(--c-accent); font-weight: 600; display: flex; align-items: center; gap: 4px;"><span id="timeframe-pct">…</span> <span style="font-size: 0.875rem; color: var(--c-faint);">›</span></span>
                     </div>
 
+                    <div class="graph-wrap">
                     <svg id="graph-svg" viewBox="0 0 320 70" preserveAspectRatio="none" style="width: 100%; height: 60px; overflow: visible; color: var(--c-accent);">
                         <defs>
                             <linearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -111,6 +112,8 @@
                         <path id="graph-area" d="" fill="url(#grad)"/>
                         <g id="graph-markers" pointer-events="none"></g>
                     </svg>
+                    <div id="graph-markers-labels" class="graph-marker-labels"></div>
+                    </div>
                     <div id="graph-empty" style="display: none; font-size: 0.75rem; color: var(--c-faint); text-align: center; padding: 18px 0;">Your graph builds up day by day. Check back tomorrow.</div>
                     <div id="graph-labels" style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--c-faint); padding-top: 2px;"></div>
                 </div>
@@ -186,7 +189,7 @@
 
                 <!-- Search: banks, brokers and crypto exchanges all together -->
                 <div style="position: relative;">
-                    <input type="text" id="bank-search" aria-label="Search banks, brokers and crypto" oninput="filterBanks()" placeholder="Search banks, brokers and crypto..." style="background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 12px; padding: 12px 14px; color: var(--c-text); font-size: 0.875rem; outline: none; width: 100%;">
+                    <input type="text" id="bank-search" aria-label="Search banks, brokers and crypto" oninput="filterBanks()" placeholder="Search banks, brokers and crypto..." class="form-input" style="padding: 12px 14px; font-size: 0.875rem; width: 100%;">
                     <div id="bank-results" style="display: none; position: absolute; top: 48px; left: 0; right: 0; background: var(--c-raised); border: 1px solid var(--c-line); border-radius: 12px; max-height: 220px; overflow-y: auto; z-index: 30; box-shadow: 0 15px 30px rgba(0,0,0,0.8);"></div>
                 </div>
 
@@ -214,7 +217,7 @@
         <!-- Bottom Navigation Bar -->
         <!-- Tab bar: an icon with its name underneath (the name is also what VoiceOver reads). -->
         <nav class="nav-bar">
-            <button class="nav-btn active" onclick="switchTab('accounts', this)" id="btn-accounts">
+            <button class="nav-btn active" onclick="switchTab('accounts', this)" id="btn-accounts" aria-current="page">
                 <svg viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>
                 <span class="nav-label">Home</span>
             </button>
@@ -254,6 +257,7 @@
 
                 <!-- Big graph: drag or tap to inspect a point (touch); hover shows a crosshair + tooltip (mouse) -->
                 <div class="card" style="padding: 16px; gap: 6px; position: relative;">
+                    <div class="graph-wrap">
                     <svg id="perf-graph-svg" viewBox="0 0 320 150" preserveAspectRatio="none" style="width: 100%; height: 130px; overflow: visible; color: var(--c-accent);">
                         <defs>
                             <linearGradient id="grad-perf" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -268,6 +272,8 @@
                         <line id="perf-guide-y" x1="0" y1="0" x2="320" y2="0" stroke="#8A8A93" stroke-width="1" stroke-dasharray="3,3" opacity="0"/>
                         <circle id="perf-dot" cx="0" cy="0" r="4" fill="currentColor" stroke="#09090B" stroke-width="2" opacity="0"/>
                     </svg>
+                    <div id="perf-graph-markers-labels" class="graph-marker-labels"></div>
+                    </div>
                     <div id="perf-tooltip" style="position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; transition: opacity 0.12s ease; background: var(--c-raised); border: 1px solid var(--c-line); border-radius: 10px; padding: 6px 10px; font-size: 0.75rem; white-space: nowrap; box-shadow: 0 8px 20px rgba(0,0,0,0.5); z-index: 5; transform: translate(-50%, -125%);">
                         <div id="perf-tooltip-date" style="color: var(--c-faint); font-size: 0.75rem; font-weight: 600; margin-bottom: 2px;"></div>
                         <div id="perf-tooltip-value" class="amount" style="color: var(--c-text); font-weight: 800;"></div>
@@ -377,6 +383,7 @@
                         <span style="color: var(--c-accent); font-weight: 600;"><span id="acct-graph-pct">…</span></span>
                     </div>
                     <div id="acct-timeframes" style="display: flex; gap: 6px;"></div>
+                    <div class="graph-wrap">
                     <svg id="acct-graph-svg" viewBox="0 0 320 70" preserveAspectRatio="none" style="width: 100%; height: 60px; overflow: visible; color: var(--c-accent);">
                         <defs>
                             <linearGradient id="grad-acct" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -388,6 +395,8 @@
                         <path id="acct-graph-area" d="" fill="url(#grad-acct)"/>
                         <g id="acct-graph-markers" pointer-events="none"></g>
                     </svg>
+                    <div id="acct-graph-markers-labels" class="graph-marker-labels"></div>
+                    </div>
                     <div id="acct-graph-empty" style="display: none; font-size: 0.75rem; color: var(--c-faint); text-align: center; padding: 18px 0;">Not enough history to draw a graph</div>
                     <div id="acct-graph-labels" style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--c-faint); padding-top: 2px;"></div>
                     <div id="acct-graph-note" style="font-size: 0.75rem; color: var(--c-faint);"></div>
@@ -476,7 +485,7 @@
                     <div class="settings-group">
                         <div class="settings-row" style="flex-direction: column; align-items: stretch; cursor: default;">
                             <span class="row-label"><span class="row-icon">💱</span>Display currency</span>
-                            <select id="profile-currency" aria-label="Display currency" onchange="setDisplayCurrency(this.value)" style="background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 10px; padding: 8px; color: var(--c-text); font-size: 0.8125rem;"></select>
+                            <select id="profile-currency" aria-label="Display currency" onchange="setDisplayCurrency(this.value)" class="form-select" style="width: auto; border-radius: 10px; padding: 8px; font-size: 0.8125rem;"></select>
                         </div>
                         <div class="settings-row" id="sample-data-row" role="switch" aria-checked="false" tabindex="0" onclick="toggleSampleData()">
                             <span class="row-label"><span class="row-icon">🧪</span><span>Show sample data<small class="row-sub">Example accounts alongside your own</small></span></span>
@@ -534,20 +543,6 @@
                 <button id="signout-btn" onclick="openSignOutDialog()" class="interactive-btn" style="width: 100%; background: transparent; border: 1px solid #3F1D24; color: var(--c-danger); border-radius: 14px; padding: 14px; font-size: 0.9375rem; font-weight: 700;">Sign out</button>
             </div>
 
-            <!-- Sign-out confirmation -->
-            <div id="signout-dialog" style="display: none; position: absolute; inset: 0; background: rgba(9,9,11,0.85); backdrop-filter: blur(8px); z-index: 5; align-items: center; justify-content: center; padding: 24px;">
-                <div role="alertdialog" aria-modal="true" aria-labelledby="signout-title" aria-describedby="signout-desc" style="background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 24px; padding: 24px; width: 100%; display: flex; flex-direction: column; gap: 16px; text-align: center; box-shadow: 0 25px 50px rgba(0,0,0,0.9);">
-                    <div>
-                        <h3 id="signout-title" style="font-size: 1rem; font-weight: 700; color: var(--c-text); margin-bottom: 4px;">Sign out of Isar?</h3>
-                        <p id="signout-desc" style="font-size: 0.8125rem; color: var(--c-muted); line-height: 1.4;">You'll need to sign in again to see your balances.</p>
-                    </div>
-                    <div style="display: flex; gap: 10px;">
-                        <button id="signout-cancel" onclick="closeSignOutDialog()" style="flex: 1; background: var(--c-line); border: none; border-radius: 12px; padding: 12px; color: var(--c-text); font-size: 0.875rem; font-weight: 600; cursor: pointer;">Cancel</button>
-                        <button id="signout-confirm" onclick="confirmSignOut()" style="flex: 1; background: var(--c-danger); border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 0.875rem; font-weight: 700; cursor: pointer;">Sign out</button>
-                    </div>
-                </div>
-            </div>
-
         </div>
 
         <!-- Second-level pages opened from the Account screen: Personal details, Help, Privacy, About (profile.js, support.js) -->
@@ -571,7 +566,7 @@
             <div class="setup-progress" aria-hidden="true"><span></span><span></span><span></span></div>
 
             <div id="setup-currency" class="auth-view">
-                <h2 class="auth-heading">What's your home currency?</h2>
+                <h2 class="auth-heading"><span class="visually-hidden">Step 1 of 3: </span>What's your home currency?</h2>
                 <p class="auth-sub">Your net worth is shown in this currency. You can change it any time.</p>
                 <input class="auth-input" id="setup-currency-search" type="search" aria-label="Search currencies" placeholder="Search currencies" oninput="renderSetupCurrencies()" autocomplete="off">
                 <div id="setup-currency-list" class="setup-list grow"></div>
@@ -580,7 +575,7 @@
 
             <div id="setup-accounts" class="auth-view" hidden>
                 <button type="button" class="auth-back" onclick="showSetupStep(1)" aria-label="Back">‹</button>
-                <h2 class="auth-heading">Add your first account</h2>
+                <h2 class="auth-heading"><span class="visually-hidden">Step 2 of 3: </span>Add your first account</h2>
                 <p class="auth-sub">Search for your bank. Banks marked Connect update by themselves; the rest you enter by hand.</p>
                 <div id="setup-added" class="setup-list"></div>
                 <input class="auth-input" id="setup-bank-search" type="search" aria-label="Search banks, brokers and crypto" placeholder="Search banks, brokers and crypto" oninput="renderSetupBanks()" autocomplete="off">
@@ -593,7 +588,7 @@
             <div id="setup-done" class="auth-view" hidden>
                 <div class="auth-hero">
                     <div class="setup-check">✓</div>
-                    <h2 class="auth-heading">You're all set</h2>
+                    <h2 class="auth-heading"><span class="visually-hidden">Step 3 of 3: </span>You're all set</h2>
                     <p class="auth-tagline" id="setup-summary"></p>
                     <div id="setup-networth" class="setup-networth"></div>
                 </div>

@@ -392,44 +392,59 @@ function renderHoldingFields() {
         html = '<label class="form-label">Coin<select id="holding-coin" class="form-select">' +
                 POPULAR_COINS.map(c => '<option value="' + c[2] + '">' + c[0] + ' · ' + c[1] + '</option>').join('') +
             '</select></label>' +
-            formInputHTML('holding-qty', 'How many coins', '', 'number') +
-            formInputHTML('holding-cost', 'Total you paid, in USD (optional)', '', 'number');
+            formInputHTML('holding-qty', 'How many coins', '', 'money') +
+            formInputHTML('holding-cost', 'Total you paid, in USD (optional)', '', 'money');
     } else if (kind === 'cash') {
-        html = formInputHTML('holding-qty', 'Amount', '', 'number') + currencySelect;
+        html = formInputHTML('holding-qty', 'Amount', '', 'money') + currencySelect;
     } else {
         html = formInputHTML('holding-symbol', 'Ticker (e.g. VAS, AAPL)', '') +
             formInputHTML('holding-name', 'Name (optional)', '') +
-            formInputHTML('holding-qty', 'Units', '', 'number') +
-            formInputHTML('holding-price', 'Price per unit', '', 'number') +
+            formInputHTML('holding-qty', 'Units', '', 'money') +
+            formInputHTML('holding-price', 'Price per unit', '', 'money') +
             currencySelect +
-            formInputHTML('holding-cost', 'Total you paid, same currency (optional)', '', 'number');
+            formInputHTML('holding-cost', 'Total you paid, same currency (optional)', '', 'money');
     }
     document.getElementById('holding-fields').innerHTML = html;
 }
 
-// The number in a form field: null when it's empty, NaN when it isn't a valid amount.
-function readFormNumber(id) {
+// What's typed in one of the holding form's boxes, read the forgiving way (F2): "1,234.50" works,
+// and anything unreadable is an error, never quietly nothing. Before, Number() read "1,234.50" as
+// not a number, and an edit then deleted what you paid. Gives { empty: true } (an empty box, or
+// one that isn't on the form), { value } or { error }, the error starting with the box's name.
+// `money` (readMoneyInput's options, with the currency): an amount of money. Without it: a number
+// of units or coins, or a price per unit, which can have more decimals than cents (readQuantityInput).
+function readHoldingBox(id, label, money) {
     const el = document.getElementById(id);
-    const raw = el ? el.value.trim() : '';
-    if (raw === '') return null;
-    const value = Number(raw);
-    return isFinite(value) && value >= 0 ? value : NaN;
+    const raw = el ? String(el.value).trim() : '';
+    if (raw === '') return { empty: true };
+    const read = money ? readMoneyInput(raw, money) : readQuantityInput(raw);
+    if (read.error) return { error: label + ': ' + read.error };
+    return { value: money ? read.amount : read.quantity };
 }
 
 async function saveHolding() {
     const account = ACCOUNTS.find(a => a.id === openAccountId);
     if (!account) return;
     const kind = document.getElementById('holding-kind').value;
-    const quantity = readFormNumber('holding-qty');
-    const cost = readFormNumber('holding-cost');
-    if (!(quantity > 0)) return showAccountFormError(kind === 'cash' ? 'Enter an amount above 0.' : 'Enter a quantity above 0.');
-    if (Number.isNaN(cost)) return showAccountFormError('Enter what you paid as a number, or leave it empty.');
+    const boxCurrency = () => document.getElementById('holding-currency').value;
+    const quantity = readHoldingBox('holding-qty', kind === 'cash' ? 'Amount' : kind === 'crypto' ? 'How many coins' : 'Units',
+        kind === 'cash' ? { currency: boxCurrency() } : null);
+    const cost = kind === 'cash' ? { empty: true }
+        : readHoldingBox('holding-cost', 'Total you paid', kind === 'crypto' ? { currency: 'USD', currencyFixed: true } : { currency: boxCurrency() });
+    if (quantity.error) return showAccountFormError(quantity.error);
+    if (!(quantity.value > 0)) return showAccountFormError(kind === 'cash' ? 'Enter an amount above 0.' : 'Enter a quantity above 0.');
+    if (cost.error) return showAccountFormError(cost.error);
 
-    const holding = { id: 'h-' + Date.now().toString(36), kind: kind, quantity: quantity, priceAsOf: new Date().toISOString() };
+    const holding = { id: 'h-' + Date.now().toString(36), kind: kind, quantity: quantity.value, priceAsOf: new Date().toISOString() };
     if (kind === 'crypto') {
         const coin = POPULAR_COINS.find(c => c[2] === document.getElementById('holding-coin').value);
+        // While the price loads, the pop-up can't be tapped away and a second Save does nothing;
+        // if it was closed (Escape) meanwhile, nothing is added and no other pop-up is closed (ui.js).
+        const ticket = startModalTask();
+        if (ticket === null) return;
         showAccountFormError('Getting the live price…');
-        const prices = await fetchCoinPricesUSD([coin[2]]);
+        const prices = await fetchCoinPricesUSD([coin[2]]).catch(() => null);
+        if (!finishModalTask(ticket)) return;           // closed or replaced meanwhile: add nothing
         if (!prices || !prices[coin[2]]) return showAccountFormError('Couldn\'t get a live price for ' + coin[0] + '. Check your connection and try again.');
         Object.assign(holding, { symbol: coin[0], name: coin[1], coinId: coin[2], price: prices[coin[2]], currency: 'USD', priceSource: 'coingecko' });
     } else if (kind === 'cash') {
@@ -437,13 +452,14 @@ async function saveHolding() {
         Object.assign(holding, { symbol: currency, name: 'Cash', price: 1, currency: currency, priceSource: 'you' });
     } else {
         const symbol = document.getElementById('holding-symbol').value.trim().toUpperCase();
-        const price = readFormNumber('holding-price');
+        const price = readHoldingBox('holding-price', 'Price per unit', null);
         if (!symbol) return showAccountFormError('Enter a ticker, e.g. VAS.');
-        if (!(price > 0)) return showAccountFormError('Enter the price per unit.');
+        if (price.error) return showAccountFormError(price.error);
+        if (!(price.value > 0)) return showAccountFormError('Enter the price per unit.');
         const name = document.getElementById('holding-name').value.trim();
-        Object.assign(holding, { symbol: symbol, name: name || symbol, price: price, currency: document.getElementById('holding-currency').value, priceSource: 'you' });
+        Object.assign(holding, { symbol: symbol, name: name || symbol, price: price.value, currency: boxCurrency(), priceSource: 'you' });
     }
-    if (cost > 0 && kind !== 'cash') holding.costBasis = cost;
+    if (cost.value > 0) holding.costBasis = cost.value;
 
     // The first holding: the typed-in balance becomes a cash line, so the total doesn't jump.
     if (!hasHoldings(account)) {
@@ -468,10 +484,12 @@ function openEditHolding(id) {
     const cash = holding.kind === 'cash';
     // Crypto prices are live, so only typed-in prices can be changed.
     const typedPrice = !cash && holding.priceSource === 'you';
+    // Starting values are written so the readers read them back unchanged (numberInputValue, util.js)
+    const decimals = currencyDecimals(holding.currency);
     showAccountForm('Edit ' + holding.symbol,
-        formInputHTML('holding-qty', cash ? 'Amount (' + holding.currency + ')' : 'Quantity', holding.quantity, 'number') +
-        (typedPrice ? formInputHTML('holding-price', 'Price per unit (' + holding.currency + ')', holding.price, 'number') : '') +
-        (cash ? '' : formInputHTML('holding-cost', 'Total you paid, in ' + holding.currency + ' (optional)', holding.costBasis || '', 'number')),
+        formInputHTML('holding-qty', cash ? 'Amount (' + holding.currency + ')' : 'Quantity', numberInputValue(holding.quantity, cash ? decimals : QUANTITY_DECIMALS), 'money') +
+        (typedPrice ? formInputHTML('holding-price', 'Price per unit (' + holding.currency + ')', numberInputValue(holding.price, QUANTITY_DECIMALS), 'money') : '') +
+        (cash ? '' : formInputHTML('holding-cost', 'Total you paid, in ' + holding.currency + ' (optional)', holding.costBasis ? numberInputValue(holding.costBasis, decimals) : '', 'money')),
         'saveEditedHolding()');
 }
 
@@ -479,17 +497,20 @@ function saveEditedHolding() {
     const found = findOpenHolding(editingHoldingId);
     if (!found) return closeModalAndReset();
     const { account, holding } = found;
-    const quantity = readFormNumber('holding-qty');
-    const price = readFormNumber('holding-price');
-    const cost = readFormNumber('holding-cost');
-    if (!(quantity > 0)) return showAccountFormError('Enter an amount above 0.');
-    if (document.getElementById('holding-price') && !(price > 0)) return showAccountFormError('Enter the price per unit.');
-    if (Number.isNaN(cost)) return showAccountFormError('Enter what you paid as a number, or leave it empty.');
+    const cash = holding.kind === 'cash';
+    const quantity = readHoldingBox('holding-qty', cash ? 'Amount' : 'Quantity', cash ? { currency: holding.currency, currencyFixed: true } : null);
+    const price = readHoldingBox('holding-price', 'Price per unit', null);
+    const cost = readHoldingBox('holding-cost', 'Total you paid', { currency: holding.currency, currencyFixed: true });
+    if (quantity.error) return showAccountFormError(quantity.error);
+    if (!(quantity.value > 0)) return showAccountFormError('Enter an amount above 0.');
+    if (price.error) return showAccountFormError(price.error);
+    if (document.getElementById('holding-price') && !(price.value > 0)) return showAccountFormError('Enter the price per unit.');
+    if (cost.error) return showAccountFormError(cost.error);
 
-    holding.quantity = quantity;
-    if (price > 0 && price !== holding.price) Object.assign(holding, { price: price, priceAsOf: new Date().toISOString() });
-    if (cost > 0) holding.costBasis = cost;
-    else delete holding.costBasis;
+    holding.quantity = quantity.value;
+    if (price.value > 0 && price.value !== holding.price) Object.assign(holding, { price: price.value, priceAsOf: new Date().toISOString() });
+    if (cost.value > 0) holding.costBasis = cost.value;
+    else delete holding.costBasis;                      // only when the box was left empty on purpose
     closeModalAndReset();
     afterHoldingsChange(account);
     openHolding(holding.id);

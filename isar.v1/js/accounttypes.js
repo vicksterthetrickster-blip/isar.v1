@@ -141,7 +141,7 @@ function openManualForm(debts) {
         '</select></label>' +
         '<p id="manual-hint" class="form-note"></p>' +
         formInputHTML('manual-name', 'Name', '') +
-        formInputHTML('manual-amount', debts ? 'Amount owed' : 'Current value', '', 'number') +
+        formInputHTML('manual-amount', debts ? 'Amount owed' : 'Current value', '', 'money') +
         '<label class="form-label">Currency<select id="manual-currency" class="form-select">' + currencyOptionsHTML(activeCurrency) + '</select></label>' +
         '<div id="manual-extras"></div>',
         'saveManualAccount()');
@@ -165,12 +165,11 @@ function linkSelectHTML(properties, selected) {
 
 function saveManualAccount() {
     const name = document.getElementById('manual-name').value.trim();
-    const raw = document.getElementById('manual-amount').value.trim();
-    const amount = Number(raw);
+    const typed = readMoneyInput(document.getElementById('manual-amount').value, { currency: document.getElementById('manual-currency').value });
     if (!name) return showAccountFormError('Enter a name.');
-    if (raw === '' || !isFinite(amount) || amount < 0) return showAccountFormError('Enter an amount of 0 or more.');
+    if (typed.error) return showAccountFormError(typed.error);
     const link = document.getElementById('manual-link');
-    addManualAccount(document.getElementById('manual-kind').value, name, Math.round(amount * 100) / 100, document.getElementById('manual-currency').value, link ? link.value : '');
+    addManualAccount(document.getElementById('manual-kind').value, name, Math.round(typed.amount * 100) / 100, document.getElementById('manual-currency').value, link ? link.value : '');
     closeModalAndReset();
     showToast(name + ' added');
 }

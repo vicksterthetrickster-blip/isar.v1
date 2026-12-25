@@ -30,9 +30,6 @@ function renderUser() {
     const demo = !!(getSession() && getSession().demo);
     if (demo) document.getElementById('profile-since').innerText = 'Demo mode · sample data';
     document.getElementById('signout-btn').innerText = demo ? 'Exit demo' : 'Sign out';
-    document.getElementById('signout-confirm').innerText = demo ? 'Exit demo' : 'Sign out';
-    document.getElementById('signout-title').innerText = demo ? 'Exit the demo?' : 'Sign out of Isar?';
-    document.getElementById('signout-desc').innerText = demo ? 'You\'ll go back to the welcome screen.' : 'You\'ll need to sign in again to see your balances.';
     document.getElementById('sample-data-row').hidden = demo;
 }
 
@@ -176,20 +173,19 @@ function goToLinkedAccounts() {
     switchTab('connect', document.getElementById('btn-connect'));
 }
 
-// Focus moves into the question (on Cancel, the safe answer) and back to the button afterwards.
+// The same confirmation pop-up as every other question (showConfirmDialog in ui.js, F18): focus
+// moves to Cancel, the safe answer, and back to the Sign out button afterwards. Like every
+// confirmation, it can't be tapped or dragged away: it needs an answer.
 function openSignOutDialog() {
-    document.getElementById('signout-dialog').style.display = 'flex';
-    document.getElementById('signout-cancel').focus();
-}
-
-function closeSignOutDialog() {
-    document.getElementById('signout-dialog').style.display = 'none';
-    document.getElementById('signout-btn').focus({ preventScroll: true });
+    const demo = !!(getSession() && getSession().demo);
+    showConfirmDialog(demo ? 'Exit the demo?' : 'Sign out of Isar?',
+        demo ? 'You\'ll go back to the welcome screen.' : 'You\'ll need to sign in again to see your balances.',
+        demo ? 'Exit demo' : 'Sign out', confirmSignOut);
 }
 
 // Signs out for real (auth.js) and reloads, which lands on the sign-in screen.
+// (The pop-up has already closed: acceptConfirmDialog closes it before running this.)
 async function confirmSignOut() {
-    closeSignOutDialog();
     await signOut();
     location.reload();
 }

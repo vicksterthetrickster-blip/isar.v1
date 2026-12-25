@@ -6,14 +6,16 @@ function switchTab(tabName, btnElement) {
     const content = document.querySelector('.phone-frame > .content');
     closeAllMenus();
     if (btnElement.classList.contains('active')) {
-        content.scrollTo({ top: 0, behavior: 'smooth' });
+        content.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });   // Reduce Motion: jump (F5)
         return;
     }
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
     document.getElementById('panel-' + tabName).classList.add('active');
 
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    // aria-current tells VoiceOver which tab is open ("Home, current page") (F6).
+    document.querySelectorAll('.nav-btn').forEach(b => { b.classList.remove('active'); b.removeAttribute('aria-current'); });
     btnElement.classList.add('active');
+    btnElement.setAttribute('aria-current', 'page');
     content.scrollTop = 0;
     refreshActiveTab();
     updateGlobeRunning();

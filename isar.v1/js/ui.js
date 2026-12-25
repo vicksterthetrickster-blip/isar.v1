@@ -20,6 +20,7 @@ function closeAllMenus() {
 
 function initDismissMenus() {
     initKeyboardAccess();
+    initSheetGestures();
     document.addEventListener('pointerdown', e => {
         MENU_TRIGGERS.forEach(([menuId, triggerId]) => {
             const menu = document.getElementById(menuId), trigger = document.getElementById(triggerId);
@@ -45,8 +46,12 @@ const SCREEN_CLOSERS = {
 function initScreenTransitions() {
     const frame = document.querySelector('.phone-frame');
     const screens = Object.keys(SCREEN_CLOSERS).map(id => document.getElementById(id));
+    const base = [...document.querySelectorAll('.phone-frame > .header, .phone-frame > .content, .phone-frame > .nav-bar')];
+    const stack = SCREENS_TOP_FIRST.map(id => document.getElementById(id)), access = {};
+    updateScreenAccess(base, stack, access);        // focus and inert, util.js (F3)
     const update = () => {
         frame.classList.toggle('screen-open', screens.some(s => s.classList.contains('open')));
+        updateScreenAccess(base, stack, access);
         closeAllMenus();
         updateGlobeRunning();
     };
@@ -55,32 +60,72 @@ function initScreenTransitions() {
 }
 
 // iOS-style swipe-back: drag from the left edge of a screen to the right to close it.
-// Past a third of the width (or a quick flick) it closes; otherwise it springs back.
+// The screen stays under the finger, and the app behind slides back in step with it (F12).
+// On release it closes if the flick would carry it past half the width, judged from the finger's
+// speed over its last moves, not the whole drag (F11); otherwise it springs back. Either way a
+// spring (util.js) carries the finger's speed on. With reduced motion it goes straight to the end.
 const SWIPE_EDGE_PX = 28;
+const SWIPE_START_PX = 10;       // a swipe starts after 10 px, so a tap or a wobble isn't one (WWDC18)
 
 function initSwipeBack() {
+    const base = [...document.querySelectorAll('.phone-frame > .header, .phone-frame > .content, .phone-frame > .nav-bar')];
     Object.keys(SCREEN_CLOSERS).forEach(id => {
         const screen = document.getElementById(id);
-        let startX = null, startY = 0, startTime = 0, dx = 0, dragging = false;
+        let startX = null, startY = 0, dx = 0, width = 1, dragging = false, moveBase = false;
+        let samples = [], stopSpring = null;
+
+        // Puts the screen `x` px to the right, and the app behind where it would be at that point
+        const place = x => {
+            dx = Math.max(0, x);
+            screen.style.transform = 'translateX(' + dx + 'px)';
+            if (!moveBase) return;
+            const p = Math.min(1, dx / width);
+            base.forEach(el => {
+                el.style.transform = `translateX(${-25 * (1 - p)}%)`;        // a CSS length, not a percentage shown to anyone
+                el.style.opacity = String(0.5 + 0.5 * p);
+            });
+        };
+        // The finger takes over: no CSS transition fights it. The app behind only moves when it's
+        // what's behind (not under another screen) and motion is allowed (it's a parallax effect).
+        const beginDrag = () => {
+            dragging = true;
+            moveBase = !prefersReducedMotion() &&
+                !Object.keys(SCREEN_CLOSERS).some(other => other !== id && document.getElementById(other).classList.contains('open'));
+            [screen, ...(moveBase ? base : [])].forEach(el => { el.style.transition = 'none'; });
+        };
+        // Hands the screen and the app behind back to styles.css: at rest, with no second animation,
+        // or (`animate`) letting its transitions carry them from where they are
+        const handBack = animate => {
+            [screen, ...base].forEach(el => { el.style.transition = animate ? '' : 'none'; el.style.transform = ''; el.style.opacity = ''; });
+            screen.style.visibility = '';
+            if (animate) return;
+            void screen.offsetWidth;            // apply the end state before the transitions come back
+            [screen, ...base].forEach(el => { el.style.transition = ''; });
+        };
 
         screen.addEventListener('touchstart', e => {
+            if (e.touches.length !== 1) return;
             const t = e.touches[0];
-            const left = screen.getBoundingClientRect().left;
-            if (e.touches.length !== 1 || t.clientX - left > SWIPE_EDGE_PX) return;
-            startX = t.clientX; startY = t.clientY; startTime = Date.now(); dx = 0; dragging = false;
+            const caught = !!stopSpring && screen.classList.contains('open');   // springing back: catch it
+            if (stopSpring && !caught) return;                                  // on its way out: let it go
+            if (t.clientX - screen.getBoundingClientRect().left > SWIPE_EDGE_PX) return;
+            width = screen.offsetWidth || 1;
+            startX = t.clientX - (caught ? dx : 0); startY = t.clientY; samples = [];
+            dragging = false;
+            if (caught) { stopSpring(); stopSpring = null; beginDrag(); }     // it follows the finger at once
         }, { passive: true });
 
         screen.addEventListener('touchmove', e => {
             if (startX === null) return;
             const t = e.touches[0];
-            dx = Math.max(0, t.clientX - startX);
+            const x = Math.max(0, t.clientX - startX);
             if (!dragging) {
-                if (Math.abs(t.clientY - startY) > Math.abs(dx)) { startX = null; return; }   // vertical scroll, not a swipe
-                if (dx < 6) return;
-                dragging = true;
-                screen.style.transition = 'none';
+                if (Math.abs(t.clientY - startY) > x) { startX = null; return; }   // vertical scroll, not a swipe
+                if (x < SWIPE_START_PX) return;
+                beginDrag();
             }
-            screen.style.transform = 'translateX(' + dx + 'px)';
+            addMoveSample(samples, x, performance.now());
+            place(x);
             e.preventDefault();
         }, { passive: false });
 
@@ -88,10 +133,19 @@ function initSwipeBack() {
             if (startX === null) return;
             startX = null;
             if (!dragging) return;
-            const fast = dx / Math.max(1, Date.now() - startTime) > 0.5;
-            screen.style.transition = '';
-            screen.style.transform = '';        // the CSS transition carries it on from where the finger let go
-            if (dx > screen.offsetWidth / 3 || fast) SCREEN_CLOSERS[id]();
+            dragging = false;
+            const velocity = releaseVelocity(samples, performance.now());
+            // Closes for real straight away (focus, menus); the spring only finishes the picture
+            if (projectMomentum(dx, velocity) > width / 2) SCREEN_CLOSERS[id]();
+            const closing = !screen.classList.contains('open');   // the info screen may go back a page instead
+            if (closing) screen.style.visibility = 'visible';     // stays visible while it slides off
+            let settled = false;                // with reduced motion it settles before runSpring returns
+            const stop = runSpring(dx, velocity, closing ? width : 0, closing ? 0.3 : 0.4, x => {
+                // Opened again before it finished leaving: styles.css slides it back in from here
+                if (closing && !settled && screen.classList.contains('open')) { settled = true; stop(); stopSpring = null; return handBack(true); }
+                place(x);
+            }, () => { settled = true; stopSpring = null; handBack(); });
+            if (!settled) stopSpring = stop;
         };
         screen.addEventListener('touchend', finish);
         screen.addEventListener('touchcancel', finish);
@@ -102,8 +156,10 @@ function initSwipeBack() {
 // Pulling the Home tab down from the very top reads your banks again (skipping the 5-minute
 // pause, since you asked), with fresh exchange rates and prices. Pulled far enough, it refreshes
 // when you let go; otherwise it springs back. The spinner stays until everything has answered.
+// The pull is an iOS-style rubber band (rubberBand in util.js): heavier the further you pull, with
+// no wall. The Home tab moves with `transform`, so the page isn't re-laid out on every frame.
 const PULL_TRIGGER_PX = 64;
-const PULL_MAX_PX = 96;
+const PULL_REFRESHING_PX = 40;   // where Home waits, spinner showing, while the refresh runs
 
 let pullRefresh = null;          // the refresh in progress, if any
 
@@ -126,33 +182,46 @@ function refreshFromButton() {
 
 function initPullToRefresh() {
     const content = document.querySelector('.phone-frame > .content');
+    const panel = document.getElementById('panel-accounts');
     const indicator = document.getElementById('pull-indicator');
-    let startY = null, pull = 0;
+    let startY = null, pull = 0, height = 1, samples = [], stopSpring = null;
+    // Moves Home down by `px` and fades the spinner in above it
     const show = px => {
-        indicator.style.height = px + 'px';
+        pull = px;
+        panel.style.transform = px > 0.5 ? 'translateY(' + px + 'px)' : '';
+        indicator.style.opacity = String(Math.min(1, px / PULL_TRIGGER_PX));
         indicator.classList.toggle('ready', px >= PULL_TRIGGER_PX);
+    };
+    // Springs Home to `to`, starting at the finger's speed (straight there with reduced motion)
+    const settle = (to, velocity) => {
+        if (stopSpring) stopSpring();
+        stopSpring = runSpring(pull, velocity, to, 0.4, show, () => { stopSpring = null; });
     };
     content.addEventListener('touchstart', e => {
         if (pullRefresh || e.touches.length !== 1 || content.scrollTop > 0 || !isTabActive('accounts')) return;
-        startY = e.touches[0].clientY;
-        pull = 0;
-        indicator.classList.add('pulling');
+        height = content.clientHeight || 1;          // read once here, never while the finger moves
+        if (stopSpring) { stopSpring(); stopSpring = null; }
+        // Caught while springing back: carry on from where it is (the finger distance that gives `pull`)
+        startY = e.touches[0].clientY - Math.min(rubberBandInverse(pull, height), height * 4);
+        samples = [];
     }, { passive: true });
     content.addEventListener('touchmove', e => {
         if (startY === null) return;
         const dy = e.touches[0].clientY - startY;
-        if (dy <= 0 || content.scrollTop > 0) { startY = null; indicator.classList.remove('pulling'); return show(0); }
-        pull = Math.min(PULL_MAX_PX, dy * 0.5);         // half the finger's distance: it feels heavy, like iOS
-        show(pull);
+        if (dy <= 0 || content.scrollTop > 0) { startY = null; return show(0); }
+        const px = rubberBand(dy, height);
+        addMoveSample(samples, px, performance.now());
+        show(px);
     }, { passive: true });
     const finish = () => {
         if (startY === null) return;
         startY = null;
-        indicator.classList.remove('pulling');
-        if (pull < PULL_TRIGGER_PX) return show(0);
+        if (pull <= 0) return;                       // a tap or a scroll, not a pull
+        const velocity = releaseVelocity(samples, performance.now());
+        if (pull < PULL_TRIGGER_PX) return settle(0, velocity);
         indicator.classList.add('refreshing');
-        show(40);
-        refreshHome().then(() => { indicator.classList.remove('refreshing'); show(0); });
+        settle(PULL_REFRESHING_PX, velocity);
+        refreshHome().then(() => { indicator.classList.remove('refreshing'); settle(0, 0); });
     };
     content.addEventListener('touchend', finish);
     content.addEventListener('touchcancel', finish);
@@ -166,16 +235,34 @@ function initPullToRefresh() {
 // so a background message (e.g. "a bank couldn't update") never wipes out what you're doing.
 const modalQueue = [];
 let modalReturnFocus = null;
+let sheetCloseToken = 0;         // goes up whenever the sheet opens or closes, so an old slide-down can't hide a new pop-up
+let stopSheetSpring = null;      // the sheet springing back or sliding away after a drag
+let modalEdited = false;         // something was typed or picked in the open pop-up (initSheetGestures)
+let modalBusyTicket = null;      // the pop-up whose save is waiting on the network (startModalTask)
 
+// While it slides down (.closing) it no longer counts as open: focus has gone back, and a new
+// pop-up can take its place at once.
 function isModalOpen() {
-    return document.getElementById('secure-modal').style.display === 'flex';
+    const overlay = document.getElementById('secure-modal');
+    return overlay.style.display === 'flex' && !overlay.classList.contains('closing');
 }
 
 // `alert`: true for a question that needs an answer (a confirmation).
 function openModal(html, alert) {
     const box = document.getElementById('modal-content-box');
-    if (!isModalOpen()) modalReturnFocus = document.activeElement;
+    if (!isModalOpen()) {
+        modalReturnFocus = document.activeElement;
+        // Fresh (or replacing one that's sliding away): rises in from the bottom again
+        const overlay = document.getElementById('secure-modal');
+        sheetCloseToken++;
+        if (stopSheetSpring) { stopSheetSpring(); stopSheetSpring = null; }
+        overlay.classList.remove('closing');
+        overlay.inert = false;
+        box.style.transform = '';
+        box.style.animation = '';
+    }
     box.innerHTML = html;
+    modalEdited = false;                                // new content: nothing typed in it yet
     box.setAttribute('role', alert ? 'alertdialog' : 'dialog');
     box.setAttribute('aria-modal', 'true');
     if (box.querySelector('#modal-heading')) box.setAttribute('aria-labelledby', 'modal-heading');
@@ -186,15 +273,139 @@ function openModal(html, alert) {
 }
 
 // Closes the pop-up, puts focus back, then shows the next waiting notice (if any).
-function closeModalAndReset() {
-    document.getElementById('secure-modal').style.display = 'none';
-    document.getElementById('modal-content-box').innerHTML = '';
+// The sheet slides down first (0.25s, quicker than its rise: F13, F16), unless a notice is
+// waiting, which takes its place at once, or reduced motion is on. `slideOut` (drag to dismiss,
+// initSheetGestures) runs the slide itself and calls back when it's done.
+function closeModalAndReset(slideOut) {
+    const overlay = document.getElementById('secure-modal'), box = document.getElementById('modal-content-box');
     pendingConfirm = null;
     const back = modalReturnFocus;
     modalReturnFocus = null;
-    if (back && back.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
     const next = modalQueue.shift();
+    const token = ++sheetCloseToken;
+    const hide = () => {
+        if (token !== sheetCloseToken) return;          // a new pop-up opened meanwhile
+        overlay.classList.remove('closing');
+        overlay.inert = false;
+        overlay.style.display = 'none';
+        box.style.transform = '';
+        box.style.animation = '';
+        box.innerHTML = '';
+    };
+    if (next || prefersReducedMotion() || overlay.style.display !== 'flex') hide();
+    else {
+        // A drag that sprang back left animation: none on the box; clear it, or the slide-down can't run
+        if (typeof slideOut !== 'function') box.style.animation = '';
+        overlay.classList.add('closing');
+        overlay.inert = true;                           // its buttons can't be pressed or read out on the way down
+        if (typeof slideOut === 'function') slideOut(hide);
+        else whenAnimationEnds(box, hide, 500);
+    }
+    if (back && back.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
     if (next) next();
+}
+
+// --- A save that waits on the network (Constible review, 25 Dec 2026) ---
+// Adding a coin fetches its live price before saving. While that runs, the pop-up can't be tapped
+// or dragged away, and a second tap on Save starts nothing: startModalTask gives a ticket, or null
+// if this pop-up's save is already running. finishModalTask ends it and says whether the SAME
+// pop-up is still open, so a late answer never saves from, or closes, a pop-up that was closed
+// (Escape) or replaced meanwhile.
+function startModalTask() {
+    if (!isModalOpen() || modalBusyTicket === sheetCloseToken) return null;
+    modalBusyTicket = sheetCloseToken;
+    return modalBusyTicket;
+}
+
+function finishModalTask(ticket) {
+    if (modalBusyTicket === ticket) modalBusyTicket = null;
+    return ticket === sheetCloseToken && isModalOpen();
+}
+
+// --- Sheet gestures (F13) ---
+// Like an iOS sheet: tap the dark area above it to close it, or drag it down (by its handle, or
+// anywhere once it's scrolled to the top). It follows the finger, then slides away or springs
+// back at the finger's speed. Some never close this way: a question that needs an answer (a
+// confirmation), a form with something typed into it, and a pop-up whose save is still running.
+// They stretch a little (rubber band) and spring back, so nothing is decided or lost by accident.
+// Cancel, Escape and Save still close them.
+const SHEET_DRAG_START_PX = 10;
+
+function sheetNeedsAnswer() {
+    return !!pendingConfirm || modalEdited || modalBusyTicket === sheetCloseToken ||
+        document.getElementById('modal-content-box').getAttribute('role') === 'alertdialog';
+}
+
+function initSheetGestures() {
+    const overlay = document.getElementById('secure-modal'), box = document.getElementById('modal-content-box');
+    let startY = null, startX = 0, y = 0, height = 1, dragging = false, samples = [], swallowClick = false;
+    const place = px => { y = Math.max(0, px); box.style.transform = y ? 'translateY(' + y + 'px)' : ''; };
+    // Confirmations stretch less and less (rubber band); others follow the finger exactly
+    const follow = d => (sheetNeedsAnswer() ? rubberBand(d, height) : d);
+    const fingerFor = px => (sheetNeedsAnswer() ? Math.min(rubberBandInverse(px, height), height * 4) : px);
+    // Typing or picking anything in the pop-up means a stray tap or drag mustn't throw it away
+    box.addEventListener('input', () => { modalEdited = true; });
+    box.addEventListener('change', () => { modalEdited = true; });
+
+    overlay.addEventListener('click', e => {
+        if (e.target === overlay && isModalOpen() && !sheetNeedsAnswer()) closeModalAndReset();
+    });
+    // A drag that ends on a button must not press it (it could be "Remove")
+    box.addEventListener('click', e => {
+        if (!swallowClick) return;
+        swallowClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+    }, true);
+
+    box.addEventListener('touchstart', e => {
+        startY = null;
+        if (e.touches.length !== 1 || !isModalOpen() || box.scrollTop > 0) return;
+        if (stopSheetSpring) { stopSheetSpring(); stopSheetSpring = null; }   // caught while springing back
+        else y = 0;                                     // at rest (a new pop-up starts in place)
+        const t = e.touches[0];
+        height = box.offsetHeight || 1;
+        startX = t.clientX;
+        startY = t.clientY - fingerFor(y);
+        samples = [];
+        dragging = y > 0;
+        swallowClick = false;
+    }, { passive: true });
+
+    box.addEventListener('touchmove', e => {
+        if (startY === null) return;
+        const t = e.touches[0];
+        const d = t.clientY - startY;
+        if (!dragging) {
+            const sideways = Math.abs(t.clientX - startX);
+            if (Math.max(Math.abs(d), sideways) < SHEET_DRAG_START_PX) return;
+            if (d <= sideways || box.scrollTop > 0) { startY = null; return; }   // a scroll or a sideways move
+            dragging = true;
+            box.style.animation = 'none';               // the rise-in mustn't fight the finger
+        }
+        const px = follow(Math.max(0, d));
+        addMoveSample(samples, px, performance.now());
+        place(px);
+        e.preventDefault();
+    }, { passive: false });
+
+    const finish = () => {
+        if (startY === null) return;
+        startY = null;
+        if (!dragging) return;
+        dragging = false;
+        swallowClick = true;
+        setTimeout(() => { swallowClick = false; }, 300);
+        const velocity = releaseVelocity(samples, performance.now());
+        if (!sheetNeedsAnswer() && projectMomentum(y, velocity) > height / 2) {
+            return closeModalAndReset(hide => {
+                stopSheetSpring = runSpring(y, velocity, height, 0.3, place, () => { stopSheetSpring = null; hide(); });
+            });
+        }
+        stopSheetSpring = runSpring(y, velocity, 0, 0.4, place, () => { stopSheetSpring = null; });
+    };
+    box.addEventListener('touchend', finish);
+    box.addEventListener('touchcancel', finish);
 }
 
 // --- In-app confirmation pop-up ---
@@ -207,16 +418,18 @@ function setPendingConfirm(onConfirm) {
     pendingConfirm = onConfirm;
 }
 
+// Built from the shared sheet classes in styles.css (.sheet-title, .sheet-btn...), the same as the
+// typed confirmation in dataprivacy.js, so every question looks alike (F18).
 function showConfirmDialog(title, message, confirmLabel, onConfirm) {
     if (isModalOpen()) return modalQueue.push(() => showConfirmDialog(title, message, confirmLabel, onConfirm));
     openModal(
         '<div>' +
-            '<h3 id="modal-heading" style="font-size: 1rem; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
-            '<p style="font-size: 0.8125rem; color: #A1A1AA; line-height: 1.4;">' + escapeHTML(message) + '</p>' +
+            '<h3 id="modal-heading" class="sheet-title">' + escapeHTML(title) + '</h3>' +
+            '<p class="sheet-text">' + escapeHTML(message) + '</p>' +
         '</div>' +
-        '<div style="display: flex; gap: 10px;">' +
-            '<button onclick="cancelConfirmDialog()" class="interactive-btn" style="flex: 1; background: #27272A; border: none; border-radius: 12px; padding: 12px; color: #fff; font-size: 0.875rem; font-weight: 600;">Cancel</button>' +
-            '<button onclick="acceptConfirmDialog()" class="interactive-btn" style="flex: 1; background: #FF4D6D; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 0.875rem; font-weight: 700;">' + escapeHTML(confirmLabel) + '</button>' +
+        '<div class="sheet-actions">' +
+            '<button onclick="cancelConfirmDialog()" class="interactive-btn sheet-btn">Cancel</button>' +
+            '<button onclick="acceptConfirmDialog()" class="interactive-btn sheet-btn danger">' + escapeHTML(confirmLabel) + '</button>' +
         '</div>', true);
     pendingConfirm = onConfirm;
 }
@@ -226,10 +439,10 @@ function showNotice(title, message) {
     if (isModalOpen()) return modalQueue.push(() => showNotice(title, message));
     openModal(
         '<div>' +
-            '<h3 id="modal-heading" style="font-size: 1rem; font-weight: 700; color: #fff; margin-bottom: 4px;">' + escapeHTML(title) + '</h3>' +
-            '<p style="font-size: 0.8125rem; color: #A1A1AA; line-height: 1.4;">' + escapeHTML(message) + '</p>' +
+            '<h3 id="modal-heading" class="sheet-title">' + escapeHTML(title) + '</h3>' +
+            '<p class="sheet-text">' + escapeHTML(message) + '</p>' +
         '</div>' +
-        '<button onclick="closeModalAndReset()" class="interactive-btn" style="background: #00FF85; border: none; border-radius: 12px; padding: 12px; color: #000; font-size: 0.875rem; font-weight: 700; width: 100%;">OK</button>');
+        '<button onclick="closeModalAndReset()" class="interactive-btn sheet-btn primary">OK</button>');
 }
 
 function cancelConfirmDialog() {
@@ -263,19 +476,16 @@ function showToast(message) {
 // --- Keyboard and screen-reader access ---
 // Rows that act like buttons but are <div>s (role="button" tabindex="0") and settings switches
 // (role="switch") work with Enter and Space, like a real button. Escape closes the top-most
-// thing: a pop-up, the sign-out question, a menu, then a slide-over screen. Tab stays inside an
+// thing: a pop-up (the sign-out question is one too), a menu, then a slide-over screen. Tab stays inside an
 // open pop-up. One listener for the whole app, so new rows only need the role and tabindex.
 const SCREENS_TOP_FIRST = ['info-screen', 'profile-screen', 'account-screen', 'bank-screen', 'perf-screen'];
 
 function openDialogBox() {
-    if (isModalOpen()) return document.getElementById('modal-content-box');
-    const signout = document.getElementById('signout-dialog');
-    return signout && signout.style.display === 'flex' ? signout : null;
+    return isModalOpen() ? document.getElementById('modal-content-box') : null;
 }
 
 function handleEscape() {
     if (isModalOpen()) return pendingConfirm ? cancelConfirmDialog() : closeModalAndReset();
-    if (openDialogBox()) return closeSignOutDialog();
     if (document.querySelector('.dropdown-menu.open')) return closeAllMenus();
     const results = document.getElementById('bank-results');
     if (results && results.style.display === 'block') return closeAllMenus();

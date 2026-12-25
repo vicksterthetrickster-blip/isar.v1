@@ -321,7 +321,8 @@ function setAccountTimeframe(label) {
 function renderAccountTimeframes() {
     document.getElementById('acct-timeframes').innerHTML = ACCOUNT_TIMEFRAMES.map(pair => {
         const active = pair[1] === accountTimeframe;
-        return '<button class="interactive-btn" data-id="' + escapeHTML(pair[1]) + '" onclick="setAccountTimeframe(this.dataset.id)" style="flex: 1; padding: 6px 0; border-radius: 8px; font-size: 0.75rem; ' +
+        // tap-target: the buttons are about 28px tall, so they get the invisible 44px touch area (F4)
+        return '<button class="interactive-btn tap-target" data-id="' + escapeHTML(pair[1]) + '" onclick="setAccountTimeframe(this.dataset.id)" style="flex: 1; padding: 6px 0; border-radius: 8px; font-size: 0.75rem; ' +
             'border: 1px solid ' + (active ? '#00FF85' : '#27272A') + '; background: ' + (active ? '#27272A' : '#18181B') + '; ' +
             'color: ' + (active ? '#00FF85' : '#fff') + '; font-weight: ' + (active ? '700' : '600') + ';">' + pair[0] + '</button>';
     }).join('');
@@ -449,8 +450,8 @@ function showAccountForm(title, fieldsHTML, saveCall) {
 // `label` is plain text (it's escaped here).
 function formInputHTML(id, label, value, type) {
     return '<label style="display: flex; flex-direction: column; gap: 4px; text-align: left; font-size: 0.75rem; color: #A1A1AA;">' + escapeHTML(label) +
-        '<input id="' + id + '" type="' + (type || 'text') + '"' + (type === 'number' ? ' inputmode="decimal" min="0" step="0.01"' : '') +
-        ' value="' + escapeHTML(value) + '" style="background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; color: #fff; font-size: 0.875rem; outline: none;"></label>';
+        '<input id="' + id + '" type="' + (type === 'money' ? 'text' : type || 'text') + '"' + (type === 'number' ? ' inputmode="decimal" min="0" step="0.01"' : type === 'money' ? ' inputmode="decimal" autocomplete="off"' : '') +
+        ' value="' + escapeHTML(value) + '" class="form-input"></label>';      // same look, plus a 3:1 edge and a green focus edge (F7)
 }
 
 function showAccountFormError(message) {
@@ -466,16 +467,17 @@ function openUpdateBalance() {
     const word = isDebt(account) ? 'Amount owed' : isValuedByHand(account) ? 'Value' : 'Balance';
     showAccountForm('Update ' + word.toLowerCase(),
         '<p style="font-size: 0.8125rem; color: #A1A1AA; margin-top: -8px;">Today\'s ' + word.toLowerCase() + ' of ' + escapeHTML(account.name) + ' in ' + account.currency + '. It\'s saved in its history.</p>' +
-        formInputHTML('acct-form-balance', word + ' (' + account.currency + ')', Math.abs(account.balance), 'number'),
+        // Rounded to what's saved (cents, or whole yen) and written so the reader reads it back unchanged
+        formInputHTML('acct-form-balance', word + ' (' + account.currency + ')', numberInputValue(Math.abs(account.balance), Math.min(currencyDecimals(account.currency), 2)), 'money'),
         'saveUpdatedBalance()');
 }
 
 function saveUpdatedBalance() {
-    const raw = document.getElementById('acct-form-balance').value.trim();
-    const balance = Number(raw);
-    if (raw === '' || !isFinite(balance) || balance < 0) return showAccountFormError('Enter an amount of 0 or more.');
     const account = ACCOUNTS.find(a => a.id === openAccountId);
-    const rounded = Math.round(balance * 100) / 100;
+    if (!account) return closeModalAndReset();
+    const typed = readMoneyInput(document.getElementById('acct-form-balance').value, { currency: account.currency, currencyFixed: true });
+    if (typed.error) return showAccountFormError(typed.error);
+    const rounded = Math.round(typed.amount * 100) / 100;
     updateLinkedAccount(openAccountId, { balance: isDebt(account) ? -rounded : rounded });
     closeModalAndReset();
 }
