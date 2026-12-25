@@ -37,6 +37,9 @@
  * @property {number} [txFetchedAt]          when transactions were last read (ms)
  * @property {number} [txCompleteAt]         when the bank last sent a COMPLETE list (ms)
  * @property {boolean} [txTruncated]         the last list was cut short by the server
+ * @property {string} [txPartialFrom]        YYYY-MM-DD: earliest day a cut-short list may have added to
+ * @property {string} [txWholeFrom]          YYYY-MM-DD: the list may have gaps before this day (past balances stop there)
+ * @property {number} [txRecheckedAt]        when the 2-year re-read for transactions without a currency was tried (ms)
  * @property {string} [txError]
  * @property {string} [txCoveredFrom]        YYYY-MM-DD
  * @property {string} [balanceType]
@@ -56,6 +59,7 @@ const ACCOUNT_FIELDS = [
     'parentName', 'currencyFixed',                      // card it belongs to; a currency you set yourself
     'transactions', 'txFetchedAt', 'txCompleteAt', 'txTruncated', 'txError',
     'txCoveredFrom', 'balanceType', 'anchorDay',        // past balances from transactions (bankconnect.js)
+    'txPartialFrom', 'txWholeFrom', 'txRecheckedAt',    // cut-short lists (bankconnect.js, fix 3)
     'bankFeed'                                          // how fresh the bank's data is (bankconnect.js)
 ];
 

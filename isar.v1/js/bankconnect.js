@@ -170,7 +170,7 @@ function openBankConnect() {
         '<label class="form-label">Country<select id="bank-country" class="form-select" onchange="pickBankCountry(this.value)">' +
             BANK_COUNTRIES.map(c => '<option value="' + c[0] + '"' + (c[0] === bankConnectCountry ? ' selected' : '') + '>' + c[1] + '</option>').join('') +
         '</select></label>' +
-        '<input class="auth-input" id="bank-filter" type="search" placeholder="Search banks" oninput="renderBankChoices()" autocomplete="off">' +
+        '<input class="auth-input" id="bank-filter" type="search" placeholder="Search banks" aria-label="Search banks" oninput="renderBankChoices()" autocomplete="off">' +
         '<div id="bank-choices" class="setup-list"><p class="info-note">Loading banks…</p></div>');
     renderBankProblems();
     loadBanksForCountry(bankConnectCountry);
@@ -361,7 +361,8 @@ async function finishBankConnect() {
 // --- Transactions for a connected account ---
 // Banks allow only about four background reads a day (PSD2), so each account is read at most
 // every 6 hours. The first read asks for 2 years; many banks only give 90 days outside the
-// minutes after you approve them, so it falls back to that. Later reads go back a few days,
+// minutes after you approve them, so it falls back to that (as it does when a 2-year list comes
+// back cut short: see the cut-short rule below). Later reads go back a few days,
 // so pending payments that have since gone through are replaced, not doubled.
 const BANK_TX_REFRESH_MS = 6 * 60 * 60 * 1000;
 const BANK_TX_FIRST_DAYS = [730, 89];
@@ -427,6 +428,18 @@ function emptyReplyWouldWipe(saved, incoming, from, truncated) {
     return (saved || []).some(t => t && typeof t.date === 'string' && t.date >= from && t.category !== 'Pending');
 }
 
+// THE CUT-SHORT RULE (fix 3, 25 Dec). The server stops after a few pages (BankSync: 5) and then
+// says `truncated`. Two years of a busy card is more than that, and a cut-short list used to
+// start a loop: it never counts as complete, so the next read asked for the same long range
+// again, was cut short again, and so on. Transactions saved before 13 Dec (no currency) made
+// every read a two-year one, forever. Which days a cut-short list leaves out depends on the
+// order the provider sends its pages in, which Isar doesn't know, so it can be the NEWEST days.
+// Now:
+//   - A cut-short list while a shorter range is still to try isn't used: the shorter range
+//     (BANK_TX_SURE_DAYS) is asked for instead, so the newest days arrive whole.
+//   - Only if that shorter read fails is the cut-short list used after all, as before
+//     (nothing is deleted, it's marked as cut short), so a failure never loses what came.
+//   - The two-year re-read for transactions without a currency is tried once (txRecheckedAt).
 async function syncBankTransactions(account) {
     const first = !Array.isArray(account.transactions);
     if (!first && account.txFetchedAt && Date.now() - account.txFetchedAt < BANK_TX_REFRESH_MS) return false;
@@ -437,38 +450,35 @@ async function syncBankTransactions(account) {
     // so a long gap falls back to that.
     // Transactions saved before they had a currency are fetched again like a first read, once, so
     // the past balances worked out from them can be checked (rebuildHistoryFromTransactions).
-    const whole = first || hasUncheckedCurrencies(account);
+    const recheck = !first && !account.txRecheckedAt && hasUncheckedCurrencies(account);
+    const whole = first || recheck;
     const start = whole ? null : bankTxStartDate(account);
     const tries = whole ? BANK_TX_FIRST_DAYS.map(isoDaysAgo)
         : (start < isoDaysAgo(BANK_TX_SURE_DAYS) ? [start, isoDaysAgo(BANK_TX_SURE_DAYS)] : [start]);
     const to = localISODate(new Date());      // YOUR today, not the server's (UTC is still yesterday in an Australian morning)
     let lastError = '';
+    let cutShort = null;                      // a cut-short list kept back while a shorter range is tried
     for (const [i, from] of tries.entries()) {
         try {
             const data = await callServer('/api/bank-transactions?provider=' + encodeURIComponent(account.provider) +
                 '&uid=' + encodeURIComponent(account.bankAccountId) + '&from=' + from + '&to=' + to);
             const incoming = Array.isArray(data.transactions) ? data.transactions : [];
-            if (!incoming.length && i < tries.length - 1) continue;   // some banks answer a too-long range with nothing
-            const truncated = data.truncated === true;
-            // Bank entries the server couldn't read safely (e.g. no in/out marker): told, never hidden.
-            bankTxSkipped[key] = Array.isArray(data.skipped) ? data.skipped.filter(s => typeof s === 'string' && s) : [];
-            const suspectEmpty = emptyReplyWouldWipe(account.transactions, incoming, from, truncated);
-            bankTxEmptyReply[key] = suspectEmpty;
-            account.transactions = mergeBankTransactions(account.transactions, incoming, from, truncated);
-            // Still counts as a read (so the bank isn't asked again before BANK_TX_REFRESH_MS).
-            account.txFetchedAt = Date.now();
-            // A cut-short list isn't a complete read, so the next read starts from the last complete one.
-            // A suspicious empty list isn't either, but it doesn't mark the saved list as cut short:
-            // nothing new is missing from it, and its past balances can still be worked out.
-            if (truncated) account.txTruncated = true;
-            else if (!suspectEmpty) { account.txCompleteAt = account.txFetchedAt; delete account.txTruncated; }
-            if (first) account.txCoveredFrom = isoDaysAgo(BANK_TX_SURE_DAYS);
-            delete account.txError;
-            delete bankTxFailedAt[key];
+            const shorterLeft = i < tries.length - 1;
+            if (!incoming.length && shorterLeft) continue;   // some banks answer a too-long range with nothing
+            if (data.truncated === true && shorterLeft) { cutShort = { data, from }; continue; }   // the cut-short rule
+            useBankTransactions(account, data, from, first, recheck);
             return true;
         } catch (e) {
             lastError = e.message;
             if (lastError === 'consent_expired') break;
+        }
+    }
+    if (cutShort && lastError !== 'consent_expired') {
+        try {
+            useBankTransactions(account, cutShort.data, cutShort.from, first, recheck);
+            return true;
+        } catch (e) {
+            lastError = e.message;
         }
     }
     // Kept on the account and shown under its transactions, so a refusal is never silent.
@@ -476,6 +486,45 @@ async function syncBankTransactions(account) {
     const changed = account.txError !== lastError;
     account.txError = lastError;
     return changed;
+}
+
+// Saves one read's list (everything from `from` on) to the account and notes what kind of read it was.
+//   - A cut-short list isn't a complete read, so the next read starts from the last complete one.
+//     `txPartialFrom` keeps the earliest day a cut-short list may have added to.
+//   - A suspicious empty list isn't complete either, but it doesn't mark the saved list as cut
+//     short: nothing new is missing from it, and its past balances can still be worked out.
+//   - A complete list clears the cut-short mark. If a cut-short list had added to days BEFORE this
+//     one's start (or nobody knows where it started: saved before 25 Dec), those days may still have
+//     gaps, so `txWholeFrom` says from which day the list is known to be whole, and past balances
+//     aren't worked out before it (rebuildHistoryFromTransactions). Missing beats wrong.
+function useBankTransactions(account, data, from, first, recheck) {
+    const key = account.provider + ':' + account.bankAccountId;
+    const incoming = Array.isArray(data.transactions) ? data.transactions : [];
+    const truncated = data.truncated === true;
+    // Bank entries the server couldn't read safely (e.g. no in/out marker): told, never hidden.
+    bankTxSkipped[key] = Array.isArray(data.skipped) ? data.skipped.filter(s => typeof s === 'string' && s) : [];
+    const suspectEmpty = emptyReplyWouldWipe(account.transactions, incoming, from, truncated);
+    bankTxEmptyReply[key] = suspectEmpty;
+    const wasTruncated = account.txTruncated === true;
+    account.transactions = mergeBankTransactions(account.transactions, incoming, from, truncated);
+    // Still counts as a read (so the bank isn't asked again before BANK_TX_REFRESH_MS).
+    account.txFetchedAt = Date.now();
+    if (truncated) {
+        // Where a list cut short before 25 Dec started isn't known (no txPartialFrom): it stays unknown.
+        if (!wasTruncated) account.txPartialFrom = from;
+        else if (account.txPartialFrom && from < account.txPartialFrom) account.txPartialFrom = from;
+        account.txTruncated = true;
+    } else if (!suspectEmpty) {
+        const gapsBefore = wasTruncated && !(account.txPartialFrom && account.txPartialFrom >= from);
+        if (gapsBefore || (account.txWholeFrom && from < account.txWholeFrom)) account.txWholeFrom = from;
+        account.txCompleteAt = account.txFetchedAt;
+        delete account.txTruncated;
+        delete account.txPartialFrom;
+    }
+    if (first) account.txCoveredFrom = isoDaysAgo(BANK_TX_SURE_DAYS);
+    if (recheck) account.txRecheckedAt = account.txFetchedAt;
+    delete account.txError;
+    delete bankTxFailedAt[key];
 }
 
 // --- Past balances, worked out from transactions ---
@@ -501,6 +550,8 @@ const BALANCE_TYPES_WITH_PENDING = ['CLAV', 'ITAV', 'XPCD', 'AVAILABLE'];
 // Accounts from before this have no `anchorDay`; theirs is kept the first time it's worked out.
 //
 // A list the server cut short (`txTruncated`) is never used: it would make every past balance wrong.
+// Nor are days before `txWholeFrom` (fix 3, 25 Dec): a cut-short list may have added some of their
+// transactions and not others, so the walk stops there (see useBankTransactions).
 //
 // CURRENCIES (13 Dec): the walk only adds up amounts in the account's own currency. A travel card's
 // list mixes currencies, and 3,000 baht counted as $3,000 drew thousands that were never there.
@@ -521,9 +572,10 @@ function rebuildHistoryFromTransactions(account, fresh) {
     if (!account.txCoveredFrom) account.txCoveredFrom = isoDaysAgo(BANK_TX_SURE_DAYS);   // read before this was saved
 
     const pendingInBalance = BALANCE_TYPES_WITH_PENDING.includes(String(account.balanceType || '').toUpperCase());
+    const wholeFrom = typeof account.txWholeFrom === 'string' ? account.txWholeFrom : null;   // the list may have gaps before this day
     const counted = account.transactions.filter(t =>
         t && typeof t.amount === 'number' && isFinite(t.amount) && typeof t.date === 'string' && t.date <= anchor.date &&
-        !(t.category === 'Pending' && !pendingInBalance));
+        !(wholeFrom && t.date < wholeFrom) && !(t.category === 'Pending' && !pendingInBalance));
 
     if (otherCurrenciesIn(account, account.transactions).length) {
         if (JSON.stringify(seen) === JSON.stringify(account.history)) return false;
@@ -550,15 +602,17 @@ function rebuildHistoryFromTransactions(account, fresh) {
     const kept = account.anchorDay;
     if (kept && kept.date === anchor.date && kept.balance === anchor.balance && typeof kept.total === 'number') {
         anchorDayTotal = kept.total;
-    } else if (fresh) {
+    } else if (fresh && !(wholeFrom && anchor.date < wholeFrom)) {      // that day itself may have gaps
         account.anchorDay = { date: anchor.date, balance: anchor.balance, total: Math.round(anchorDayTotal * 100) / 100 };
         recorded = true;
     }
 
     // The bank's data surely reaches back to the day before its oldest transaction, or to the
     // stretch every bank gives, whichever is earlier. Before that, Isar doesn't know.
+    // With `txWholeFrom` later than that stretch, the list is only known whole from that day.
+    const covered = wholeFrom && wholeFrom > account.txCoveredFrom ? wholeFrom : account.txCoveredFrom;
     const dayBeforeOldest = oldest ? shiftISODate(oldest, -1) : null;
-    const start = dayBeforeOldest && dayBeforeOldest < account.txCoveredFrom ? dayBeforeOldest : account.txCoveredFrom;
+    const start = dayBeforeOldest && dayBeforeOldest < covered ? dayBeforeOldest : covered;
 
     const worked = [];
     let balance = anchor.balance - anchorDayTotal;       // the closing balance of the day before the first one seen
@@ -588,6 +642,9 @@ function otherCurrenciesIn(account, transactions) {
 // True when a transaction from the last BANK_TX_SURE_DAYS was saved before transactions had a
 // currency (13 Dec). The next read then fetches the whole list again, as on the first read, so
 // they are checked; older ones the bank won't send again stay unchecked (see the walk above).
+// Only once (`txRecheckedAt`, 25 Dec): if that read can't replace them (cut short, or an empty
+// answer held back), asking for two years every 6 hours wouldn't either. Later reads still
+// replace them day by day, and the walk stops at the newest one until then.
 function hasUncheckedCurrencies(account) {
     const since = isoDaysAgo(BANK_TX_SURE_DAYS);
     return Array.isArray(account.transactions) && account.transactions.some(t => t && t.currency === undefined && typeof t.date === 'string' && t.date >= since);

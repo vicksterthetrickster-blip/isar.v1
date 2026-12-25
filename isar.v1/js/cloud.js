@@ -338,7 +338,8 @@ function mergeSavedData(local, remote, localNewer) {
 }
 
 // What an account knows about its last bank read: these travel together with the list.
-const BANK_TX_FIELDS = ['txFetchedAt', 'txCompleteAt', 'txTruncated', 'txError', 'txCoveredFrom', 'anchorDay'];
+const BANK_TX_FIELDS = ['txFetchedAt', 'txCompleteAt', 'txTruncated', 'txError', 'txCoveredFrom', 'anchorDay',
+    'txPartialFrom', 'txWholeFrom', 'txRecheckedAt'];
 
 // Items from both lists, one per key; where both have one, `newer`'s wins (in its place).
 function mergeByKey(older, newer, keyOf) {
