@@ -309,13 +309,57 @@ export async function refreshAccounts({ connection }) {
 
 // Exactly what BankSync sends for this bank's accounts, for the "What BankSync sends" screen,
 // so a reading problem can be seen instead of guessed. Account numbers are cut to the last 4.
+// Each account also carries `isarRawTransactions` (25 Dec): its RAW_TX_SHOWN most recent
+// transactions from the last RAW_TX_DAYS days, exactly as sent, so which date fields BankSync
+// fills (date, authorizedDate) can be checked instead of guessed. One request per account, first
+// page only, remembered for 5 minutes, and at most RAW_TX_ACCOUNTS accounts, so opening the
+// screen stays inside BankSync's 10 requests a minute. Card holder names are hidden.
+const RAW_TX_DAYS = 14;
+const RAW_TX_SHOWN = 10;
+const RAW_TX_ACCOUNTS = 6;
+
+function maskRaw(item) {
+    const copy = JSON.parse(JSON.stringify(item));
+    if (typeof copy.accountNumber === 'string') copy.accountNumber = '…' + copy.accountNumber.slice(-4);
+    if (typeof copy.cardholder === 'string' && copy.cardholder) copy.cardholder = '(hidden)';
+    delete copy.links;
+    return copy;
+}
+
+async function rawTransactions(bankId, accountId) {
+    const to = tomorrowUTC();
+    const start = new Date();
+    start.setUTCDate(start.getUTCDate() - RAW_TX_DAYS);
+    const from = start.toISOString().slice(0, 10);
+    const data = await cachedGet('/banks/' + encodeURIComponent(bankId) + '/accounts/' + encodeURIComponent(accountId) +
+        '/transactions?from=' + from + '&to=' + to);
+    const list = Array.isArray(data) ? data : asList(data && (data.transactions || data.items));
+    return list.filter(tx => tx && typeof tx === 'object')
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+        .slice(0, RAW_TX_SHOWN)
+        .map(maskRaw);
+}
+
 export async function rawAccounts({ connection }) {
-    return (await liveAccounts(connection.session_id)).map(a => {
-        const copy = JSON.parse(JSON.stringify(a));
-        if (typeof copy.accountNumber === 'string') copy.accountNumber = '…' + copy.accountNumber.slice(-4);
-        delete copy.links;
-        return copy;
-    });
+    const bankId = connection.session_id;
+    const out = [];
+    let stopped = null;
+    for (const [i, a] of (await liveAccounts(bankId)).entries()) {
+        const copy = maskRaw(a);
+        if (stopped || i >= RAW_TX_ACCOUNTS) {
+            copy.isarRawTransactions = { error: stopped || 'Not read: only the first ' + RAW_TX_ACCOUNTS + ' accounts are shown (BankSync\'s request limit).' };
+        } else {
+            try {
+                copy.isarRawTransactions = await rawTransactions(bankId, a.id);
+            } catch (e) {
+                // A readable reason only, never BankSync's raw reply.
+                copy.isarRawTransactions = { error: e.expose ? e.message : 'BankSync couldn\'t send them (' + (e.status || 'no answer') + ').' };
+                if (e.status === 429) stopped = 'Not read: BankSync is limiting requests. Try again in a minute.';
+            }
+        }
+        out.push(copy);
+    }
+    return out;
 }
 
 // --- Balances: one request per bank covers all its accounts ---
@@ -393,9 +437,26 @@ function textOf(value) {
     return '';
 }
 
+// Which day a transaction happened (25 Dec). BankSync's spec lists two dates, with no description:
+//   date            required. For a settled (booked) payment this is the day it SETTLED, which
+//                   for Revolut is 1-2 days after you paid (a Bolt ride paid 15 Dec showed 17 Dec).
+//   authorizedDate  optional. The day the payment was approved at the till: the day you paid.
+// So authorizedDate is used when it comes, and `date` when it doesn't (exactly as before).
+// An authorizedDate LATER than `date` can't be "when you paid" (a payment settles after it is
+// approved, never before), so then `date` is kept. That also keeps a transaction's day inside the
+// range Isar asked BankSync for, so the app's merge (mergeBankTransactions) still replaces it by id.
+// Only the calendar day written in the text is used, never converted between time zones: the
+// server runs in UTC and you may not, so converting would move a payment to the wrong day.
+export function transactionDate(tx) {               // exported for tests/banksync-dates.test.mjs
+    const settled = isoDate(tx.date);
+    const paid = isoDate(tx.authorizedDate);
+    if (paid && (!settled || paid <= settled)) return paid;
+    return settled;
+}
+
 function toIsarTransaction(tx, index) {
     const amount = Number(tx.amount);                  // BankSync signs it: positive = money in, like Isar
-    const date = isoDate(tx.date) || isoDate(tx.authorizedDate);
+    const date = transactionDate(tx);
     if (!Number.isFinite(amount) || !date) return null;
     const description = String(tx.merchantName || tx.description || tx.originalDescription || (amount >= 0 ? 'Money in' : 'Money out'));
     return {

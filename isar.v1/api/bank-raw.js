@@ -5,6 +5,8 @@
 // the app shows the provider's own data on screen ("What BankSync sends"). Read-only.
 // Only your own connections (read as you), and only providers that offer it (BankSync and
 // SnapTrade, both owner-only, so their own check refuses anyone else). Account numbers are cut to the last 4.
+// BankSync's accounts also carry their 10 most recent raw transactions (isarRawTransactions), so
+// which date fields arrive can be checked.
 
 import { requireUser, readRowsAsUser, publicMessage } from './_server.js';
 import { providerOf } from './_providers.js';

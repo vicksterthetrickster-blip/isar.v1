@@ -967,7 +967,8 @@ async function showBankRawData(connectionId) {
             '<p class="info-note" style="text-align: left;">Exactly what ' + source + ' sends Isar for ' + escapeHTML(data.bank) + ', one block per account. ' +
             (broker
                 ? 'Isar reads each position\'s <strong>symbol</strong>, <strong>units</strong>, <strong>price</strong> and <strong>currency</strong> (isarRawPositions), cash (isarRawBalances), and <strong>net_value</strong> when there are no positions.</p>'
-                : 'Isar reads <strong>balance</strong> and <strong>currency</strong>, and a list of currencies if a card has one.</p>') +
+                : 'Isar reads <strong>balance</strong> and <strong>currency</strong>, and a list of currencies if a card has one. ' +
+                  'isarRawTransactions shows each account\'s 10 most recent transactions from the last 14 days: Isar dates each one by <strong>authorizedDate</strong> (the day you paid) when it is there, otherwise by <strong>date</strong>.</p>') +
             '<pre style="white-space: pre-wrap; word-break: break-all; font-size: 0.75rem; color: #D4D4D8; background: #121216; border: 1px solid #27272A; border-radius: 12px; padding: 12px; user-select: text; -webkit-user-select: text;">' +
                 escapeHTML(JSON.stringify(data.accounts, null, 2)) + '</pre>';
     } catch (e) {
