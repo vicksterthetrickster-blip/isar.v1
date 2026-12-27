@@ -1,6 +1,7 @@
-// globe.js — Globe tab: where your money lives, on a dotted Earth you can spin, plus what a
-// currency move would do to your net worth. Money is placed by its CURRENCY, because that's
-// what affects its value: EUR sits in Frankfurt, whichever bank holds it.
+// globe.js — Globe tab: where your money lives, on a dotted Earth you can spin. Tap a place (on
+// the globe or in the list) for its exchange rate sheet; the rate card, pill and sheets are in
+// forexsheets.js. Money is placed by its CURRENCY, because that's what affects its value: EUR
+// sits in Frankfurt, whichever bank holds it.
 // The Earth is drawn by hand on a <canvas> from the land grid in globedata.js, so no map
 // library or internet connection is needed.
 
@@ -38,7 +39,6 @@ let globeFrame = null, globeLastTime = 0;
 let globeRunning = false;               // the Globe tab is on screen (startGlobe / stopGlobe)
 let globeBackdrop = null;               // { key, canvas }: the sphere and its glow, drawn once per size
 let globeHoldings = null;               // getHoldings(), worked out when the tab is drawn, not every frame
-let exposureCurrency = null, exposureMove = -5;
 
 function toSpherePoint(lat, lon) {
     const la = lat * Math.PI / 180, lo = lon * Math.PI / 180;
@@ -75,15 +75,16 @@ function arcPoint(a, b, t, angle) {
 }
 
 // Your assets grouped by currency, largest first. Debts aren't on the globe: it shows where your
-// money lives. `value` is each group in the display currency, all converted at the same rates,
-// and `share` is that group's percentage of your total assets.
+// money lives. An account's holdings count in their own currencies (moneyByCurrency, holdings.js),
+// so US shares in an AUD broker account sit in the US. `value` is each group in the display
+// currency, all converted at the same rates, and `share` is that group's percentage of your total assets.
 function getHoldings() {
     const groups = {};
-    ACCOUNTS.filter(a => !isDebt(a)).forEach(account => {
-        const group = groups[account.currency] || (groups[account.currency] = { code: account.currency, value: 0, native: 0, accounts: [] });
-        group.native += account.balance;      // in the currency itself, as shown in the list
-        group.value += convertFromBase(convertToBase(account.balance, account.currency), activeCurrency);
-        group.accounts.push(account);
+    moneyByCurrency(ACCOUNTS).filter(piece => !isDebt(piece.account)).forEach(piece => {
+        const group = groups[piece.code] || (groups[piece.code] = { code: piece.code, value: 0, native: 0, accounts: [] });
+        group.native += piece.native;         // in the currency itself, as shown in the list
+        group.value += convertFromBase(convertToBase(piece.native, piece.code), activeCurrency);
+        if (!group.accounts.includes(piece.account)) group.accounts.push(piece.account);
     });
     const list = Object.keys(groups).map(code => groups[code]).sort((a, b) => b.value - a.value);
     const total = list.reduce((sum, g) => sum + g.value, 0);
@@ -304,10 +305,14 @@ function selectGlobeCurrency(code) {
     }
     requestGlobeFrame();
     // Only the highlight changes: rebuilding the list would destroy the row being pressed
-    document.querySelectorAll('.globe-row').forEach(row => {
-        row.classList.toggle('selected', row.dataset.code === globeSelected);
-        row.setAttribute('aria-pressed', String(row.dataset.code === globeSelected));
-    });
+    document.querySelectorAll('.globe-row').forEach(row => row.classList.toggle('selected', row.dataset.code === globeSelected));
+}
+
+// A place tapped on the globe or in the list: the globe turns to it and its rate sheet opens
+// (forexsheets.js). Tapping the globe away from any place lets it spin again (initGlobe).
+function openGlobePlace(code) {
+    if (globeSelected !== code) selectGlobeCurrency(code);
+    openForexSheet(code);
 }
 
 // Dragging turns the globe in any direction. Because a finger on the globe can't also scroll,
@@ -361,14 +366,15 @@ function initGlobe() {
             const gap = Math.hypot(size / 2 + p.x * size * 0.44 - tapX, size / 2 - p.y * size * 0.44 - tapY);
             if (gap < nearestGap) { nearest = holding.code; nearestGap = gap; }
         });
-        if (nearest) selectGlobeCurrency(nearest);
+        if (nearest) openGlobePlace(nearest);
+        else if (globeSelected) selectGlobeCurrency(globeSelected);     // tapped away from the places: spin again
     });
     canvas.addEventListener('pointercancel', e => {
         if (globeDrag && e.pointerId === globeDrag.id) { globeDrag = null; requestGlobeFrame(); }
     });
 }
 
-// --- Under the globe: the list of places, and the currency move calculator ---
+// --- Under the globe: the list of places, the rate pill and the Currency risk card (forexsheets.js) ---
 function renderGlobeTab() {
     const holdings = globeHoldings = getHoldings();
     requestGlobeFrame();                // new numbers: markers may have grown or moved
@@ -381,7 +387,7 @@ function renderGlobeTab() {
           (debts ? ' Debts of ' + formatAmount(Math.abs(debts), activeCurrency, true) + ' aren\'t included here.' : '');
     document.getElementById('globe-list').innerHTML = holdings.map(holding => {
         const names = holding.accounts.map(a => escapeHTML(a.name)).join(', ');
-        return '<button class="globe-row' + (globeSelected === holding.code ? ' selected' : '') + '" data-code="' + escapeHTML(holding.code) + '" aria-pressed="' + (globeSelected === holding.code) + '" onclick="selectGlobeCurrency(this.dataset.code)">' +
+        return '<button class="globe-row' + (globeSelected === holding.code ? ' selected' : '') + '" data-code="' + escapeHTML(holding.code) + '" aria-haspopup="dialog" onclick="openGlobePlace(this.dataset.code)">' +
             '<span class="globe-flag">' + CURRENCY_META[holding.code].flag + '</span>' +
             '<span class="globe-place">' + CURRENCY_HOMES[holding.code][2] + '<small>' + names + '</small>' +
                 '<span class="globe-bar"><span style="width: ' + (holding.share * 100).toFixed(1) + '%;"></span></span>' +
@@ -393,47 +399,5 @@ function renderGlobeTab() {
         '</button>';
     }).join('');
     renderExposure(holdings);
-}
-
-// What a currency move would do to your net worth, in the display currency. Holdings in the
-// display currency don't change when measured in that currency, so they aren't offered.
-function renderExposure(holdings) {
-    const others = holdings.filter(h => h.code !== activeCurrency);
-    document.getElementById('exposure-card').hidden = !holdings.length;
-    document.getElementById('exposure-controls').hidden = !others.length;
-    document.getElementById('exposure-note').hidden = !others.length;
-    // The pill says which currency the risk is measured in (the display currency)
-    document.getElementById('exposure-curr-code').innerText = activeCurrency;
-    document.getElementById('exposure-curr-btn').setAttribute('aria-label', 'Display currency: ' + activeCurrency + '. Change');
-    if (!others.length) {
-        document.getElementById('exposure-result').innerText = 'All your money is in ' + activeCurrency + ', so exchange rates can\'t change your net worth in ' + activeCurrency + '.';
-        return;
-    }
-    if (!others.some(h => h.code === exposureCurrency)) exposureCurrency = others[0].code;
-    const selected = others.find(h => h.code === exposureCurrency);
-    document.getElementById('exposure-currency').innerHTML = others.map(h =>
-        '<option value="' + h.code + '"' + (h.code === exposureCurrency ? ' selected' : '') + '>' + CURRENCY_META[h.code].flag + ' ' + h.code + '</option>'
-    ).join('');
-    const moveLabel = formatPercent(exposureMove, { sign: 'always', decimals: 0 });
-    document.getElementById('exposure-move').value = exposureMove;
-    document.getElementById('exposure-move').setAttribute('aria-valuetext', moveLabel);   // read out as "−5%", not "-5"
-    document.getElementById('exposure-move-label').innerText = moveLabel;
-
-    // A debt in the same currency cancels out part of the effect, so it's counted here
-    const owed = ACCOUNTS.filter(a => isDebt(a) && a.currency === exposureCurrency)
-        .reduce((sum, a) => sum + convertFromBase(convertToBase(a.balance, a.currency), activeCurrency), 0);
-    const change = (selected.value + owed) * exposureMove / 100;
-    document.getElementById('exposure-result').innerText = !exposureMove ? 'Move the slider to try a change.'
-        : 'If ' + exposureCurrency + ' ' + (exposureMove < 0 ? 'fell ' : 'rose ') + formatPercent(Math.abs(exposureMove), { decimals: 0 }) + ', your net worth would ' + (change < 0 ? 'drop ' : 'grow ') +
-          'by ' + formatAmount(Math.abs(change), activeCurrency, true) + '.';
-}
-
-function setExposureCurrency(code) {
-    exposureCurrency = code;
-    renderExposure(currentGlobeHoldings());
-}
-
-function setExposureMove(value) {
-    exposureMove = Number(value);
-    renderExposure(currentGlobeHoldings());
+    renderFxHighlights();
 }

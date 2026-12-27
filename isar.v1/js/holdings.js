@@ -62,6 +62,20 @@ function holdingValueIn(holding, code) {
     return convertFromBase(convertToBase(holdingValue(holding), holding.currency), code);
 }
 
+// Your money split by the currency it's really in: one piece per account, but an account with
+// holdings gives one piece per holding, in the holding's own currency (an AUD broker account
+// holding NVIDIA has that part in USD, so the USD rate changes its value). `native` is the
+// piece in that currency; `account` is where it sits. Used by the Globe (globe.js, forex.js).
+function moneyByCurrency(accounts) {
+    const pieces = [];
+    accounts.forEach(account => {
+        const holdings = Array.isArray(account.holdings) ? account.holdings.filter(isValidHolding) : [];
+        if (holdings.length) holdings.forEach(h => pieces.push({ code: h.currency, native: holdingValue(h), account: account }));
+        else pieces.push({ code: account.currency, native: account.balance, account: account });
+    });
+    return pieces;
+}
+
 // What it's gained since you bought it, in its own currency. Null when the cost isn't known.
 function holdingGain(holding) {
     if (holding.kind === 'cash' || !(holding.costBasis > 0)) return null;

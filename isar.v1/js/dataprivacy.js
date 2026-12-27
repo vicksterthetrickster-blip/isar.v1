@@ -122,6 +122,8 @@ function resetSavedData() {
         }
         try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
         clearLogoStore();
+        forgetFxSeries();           // forex.js: the saved rate history lists your currencies
+        forgetBankCountry();        // bankconnect.js
         location.reload();
     });
 }
@@ -190,6 +192,8 @@ async function forgetThisDevice() {
     } catch (e) {}
     removeDataFromBefore();
     clearLogoStore();
+    forgetFxSeries();               // forex.js: the saved rate history lists your currencies
+    forgetBankCountry();            // bankconnect.js
     if (SUPABASE_CLIENT) {
         try { await SUPABASE_CLIENT.auth.signOut({ scope: 'local' }); } catch (e) {}
     }

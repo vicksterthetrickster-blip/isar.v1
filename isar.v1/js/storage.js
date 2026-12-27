@@ -45,13 +45,22 @@ const SAVED = { linkedAccounts: [],settings: {}, displayCurrency: null, snapshot
 // before, the change was quietly lost on the next reload.
 let storageWarningShown = false;
 let savedDataVersion = 0;               // goes up on every save; history.js uses it to know its memo is old
+// A full device: the saved exchange-rate history (forex.js, the biggest thing Isar keeps besides
+// your data) is only a copy of public rates that's fetched again when needed, so it's removed
+// to make room and saving is tried once more.
 function saveData() {
     savedDataVersion++;
+    const text = JSON.stringify(SAVED);
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(SAVED));
+        localStorage.setItem(STORAGE_KEY, text);
     } catch (e) {
-        console.warn('Could not save app data:', e);
-        warnStorageFailed();
+        try {
+            localStorage.removeItem(FX_SERIES_KEY);
+            localStorage.setItem(STORAGE_KEY, text);
+        } catch (again) {
+            console.warn('Could not save app data:', again);
+            warnStorageFailed();
+        }
     }
     noteCloudChange();
 }

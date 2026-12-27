@@ -196,6 +196,12 @@ function fetchBankList(country) {
     return bankListCache[country];
 }
 
+// Sign-out, "Clear saved data" and "Delete my account" (auth.js, dataprivacy.js) forget the
+// country too: it says where you bank.
+function forgetBankCountry() {
+    try { localStorage.removeItem(BANK_COUNTRY_KEY); } catch (e) {}
+}
+
 // Picking a country also points the Add tab search at it, and is remembered.
 function pickBankCountry(country) {
     try { localStorage.setItem(BANK_COUNTRY_KEY, country); } catch (e) {}

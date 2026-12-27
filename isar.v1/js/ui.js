@@ -6,7 +6,7 @@
 // --- Drop-down menus ---
 // Each menu with the element(s) that open it. Tapping anywhere else closes it.
 const MENU_TRIGGERS = [
-    ['curr-menu', 'curr-btn', 'exposure-curr-btn'],   // Home's currency button and the Globe's "Measured in" pill
+    ['curr-menu', 'curr-btn'],
     ['acct-curr-menu', 'acct-curr-btn'],
     ['bank-results', 'bank-search'],
     ['leak-menu', 'leak-btn']
@@ -369,6 +369,8 @@ function initSheetGestures() {
     box.addEventListener('touchstart', e => {
         startY = null;
         if (e.touches.length !== 1 || !isModalOpen()) return;
+        // A chart in the sheet (data-sheet-nodrag) reads the finger itself: it never drags the sheet
+        if (e.target && e.target.closest && e.target.closest('[data-sheet-nodrag]')) return;
         const t = e.touches[0];
         fromHandle = t.clientY - box.getBoundingClientRect().top < SHEET_HANDLE_PX;
         if (box.scrollTop > 0 && !fromHandle) return;  // scrolled down: this touch scrolls the sheet's content

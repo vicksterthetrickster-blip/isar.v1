@@ -221,6 +221,10 @@ async function signOut() {
             } catch (e) {}
         }
     }
+    // Always, demo too: nothing here is unsaved work, but both say something about you (which
+    // currencies you hold, where you bank), and privacy.html promises signing out removes them.
+    forgetFxSeries();           // forex.js
+    forgetBankCountry();        // bankconnect.js
     writeSession(null);
 }
 

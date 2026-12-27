@@ -33,6 +33,14 @@ function localISODate(d) {
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
+// True for a real calendar day written YYYY-MM-DD ('2026-02-29' and '2026-13-45' are not).
+// Dates from a rate service are checked with this before they're saved or used.
+function isRealISODate(iso) {
+    if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+    const d = new Date(iso + 'T00:00:00Z');
+    return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
+}
+
 // Re-runs a CSS animation by removing and re-adding its class.
 function restartAnimation(el, cls) {
     if (!el) return;
@@ -228,7 +236,11 @@ async function refreshRateHistory() {
         const response = await fetch('https://api.frankfurter.dev/v1/' + from + '..' + today + '?base=' + BASE_CURRENCY);
         if (!response.ok) throw new Error('Rate history request failed: ' + response.status);
         const data = await response.json();
-        Object.assign(rateHistory, data.rates);
+        // Only real dates, each with a set of rates: anything else in the answer is left out.
+        Object.keys(data.rates || {}).forEach(date => {
+            const day = data.rates[date];
+            if (isRealISODate(date) && day && typeof day === 'object' && !Array.isArray(day)) rateHistory[date] = day;
+        });
         saveRateHistory();
         if (repairSnapshotRates()) renderGraph();   // snapshots taken offline get their day's real rates
         refreshAccountTransactions();
@@ -273,22 +285,8 @@ function currencyOptionsHTML(selected) {
         c.flag + ' ' + c.code + ' · ' + c.name + '</option>').join('');
 }
 
-// The one display-currency menu. It lives on Home's net-worth card; the Globe's "Measured in"
-// pill passes itself as `anchor`, and the menu moves next to it (so it shows on the Globe tab
-// and comes right after the pill for the keyboard). Home's button moves it back.
-let currMenuHome = null;                     // where the menu sits on Home: { parent, next }
-function toggleCurrencyMenu(anchor) {
-    const menu = document.getElementById('curr-menu');
-    if (!currMenuHome) currMenuHome = { parent: menu.parentElement, next: menu.nextSibling };
-    const place = anchor ? anchor.parentElement : currMenuHome.parent;
-    if (menu.parentElement !== place) {
-        menu.classList.remove('open');
-        if (anchor) place.appendChild(menu);
-        else place.insertBefore(menu, currMenuHome.next);
-    }
-    menu.classList.toggle('open');
-    // On a phone the pill can sit low on the screen: bring the whole menu into view (no animation)
-    if (anchor && menu.classList.contains('open') && menu.scrollIntoView) menu.scrollIntoView({ block: 'nearest' });
+function toggleCurrencyMenu() {
+    document.getElementById('curr-menu').classList.toggle('open');
 }
 
 // Every menu value is the sum of all account balances, converted from each
