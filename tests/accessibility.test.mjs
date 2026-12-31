@@ -231,7 +231,9 @@ test('F9: "added" labels are HTML over the graph, escaped, and the dashed lines 
     assert.match(labels, /left: calc\(10\.00% \+ 3px\);">&lt;b&gt;Cash&lt;\/b&gt; added<\/span>/);
     assert.match(labels, /right: calc\(10\.00% \+ 3px\);">Later added<\/span>/, 'near the right edge it hangs to the left');
     assert.match(CSS, /\.graph-marker-labels span\s*\{[^}]*font-size:\s*var\(--text-xs\)/);
-    for (const id of ['graph-markers', 'perf-graph-markers', 'acct-graph-markers']) assert.ok(HTML.includes('id="' + id + '-labels"'), id);
+    for (const id of ['perf-graph-markers', 'acct-graph-markers']) assert.ok(HTML.includes('id="' + id + '-labels"'), id);
+    // The small Home card graph has no markers; they show once you tap into Performance (31 Dec 2026).
+    assert.ok(!HTML.includes('id="graph-markers'), 'Home card has no "added" markers');
 });
 
 test('F8 + Hide balances: the leak chart\'s screen-reader labels never say an amount while amounts are hidden', () => {

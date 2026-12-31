@@ -87,7 +87,8 @@ function getAddedMarkers(accounts) {
 // (preserveAspectRatio="none"), which squashed SVG text to ~8px and pulled it sideways (F9).
 const MARKER_ROW_PX = 14;           // one stacked label row: 12px text + a little air
 const MARKER_CLOSE_X = 110;         // labels nearer than this (graph units, about px) stack
-// The Home graph is 60px tall: 3 rows fit (0, 14, 28px + 12px text). Past that, the third row
+// The account screen graph is 60px tall (the Home card has no markers since 31 Dec 2026):
+// 3 rows fit (0, 14, 28px + 12px text). Past that, the third row
 // says "+N more added" and the rest keep only their dashed line (Constible review, 25 Dec 2026).
 const MARKER_MAX_ROWS = 3;
 
@@ -120,11 +121,12 @@ function graphTitle(prefix, label, clipped, points) {
     return prefix + ' (' + label + (clipped && points.length ? ' · since ' + formatGraphDate(points[0].t, false) : '') + ')';
 }
 
+// The small Home card graph has no "added" markers: the dashed lines and labels crowded it.
+// They show only on the Performance screen, which opens when you tap the card (31 Dec 2026).
 function renderGraph() {
     const { points, clipped } = getHistorySeries(activeCurrency, activeTimeframe);
     document.getElementById('timeframe-title').innerText = graphTitle('Performance', activeTimeframe, clipped, points);
-    const layout = drawGraph(points, { line: 'graph-line', area: 'graph-area', svg: 'graph-svg', labels: 'graph-labels', empty: 'graph-empty', pct: 'timeframe-pct' });
-    drawAddedMarkers('graph-markers', layout, getAddedMarkers(ACCOUNTS));
+    drawGraph(points, { line: 'graph-line', area: 'graph-area', svg: 'graph-svg', labels: 'graph-labels', empty: 'graph-empty', pct: 'timeframe-pct' });
 }
 
 // Shared by the home card and the performance screen, which both plot activeTimeframe.
