@@ -59,8 +59,10 @@ function staleDotHTML() {
 // What the freshness line says for the oldest of `accounts` (20 Dec), as { row, total }, or null:
 //   "Bank data from 15 Dec"   the provider says when the bank last refreshed the balance
 //                             (BankSync's balanceAsOf). This is the age of the DATA.
-//   "Checked 5m ago"          BankSync without that date: Isar asked 5 minutes ago, but BankSync
+//   "Checked 5m ago · transactions to 24 Dec"
+//                             BankSync without that date: Isar asked 5 minutes ago, but BankSync
 //                             may have answered with old data, so it doesn't claim "updated".
+//                             The newest transaction's day shows how far its data really goes.
 //   "Updated 5m ago"          everything else: Enable Banking reads the bank live; typed-in
 //                             accounts were updated by you.
 // It used to say "Updated just now" whenever a read worked, even with 9-day-old BankSync data.
@@ -77,8 +79,12 @@ function freshnessWords(accounts, now) {
         return { row: 'Bank data from ' + when, total: 'Bank data from ' + when };
     }
     const ago = formatTimeAgo(oldest.time, now);
+    // BankSync without a date (31 Dec): "Checked" is only when Isar asked, so the row also says how
+    // far its transactions go, which shows a stuck transaction sync at a glance.
+    const newest = accounts.map(newestTransactionDay).filter(Boolean).sort().pop();
+    const upTo = newest ? ' · transactions to ' + formatGraphDate(Date.parse(newest + 'T00:00:00Z'), true) : '';
     return oldest.banksync
-        ? { row: 'Checked ' + ago, total: 'Bank balances checked ' + ago }
+        ? { row: 'Checked ' + ago + upTo, total: 'Bank balances checked ' + ago }
         : { row: 'Updated ' + ago, total: 'Bank balances updated ' + ago };
 }
 

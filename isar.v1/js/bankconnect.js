@@ -772,13 +772,9 @@ function bankTransactionProblems(account, now = Date.now()) {
 //      happens; two missed in a row (over 2 days) means it has stopped. A null balanceAsOf means
 //      unknown, so it never warns by itself. If balanceAsOf is unknown but BankSync itself last
 //      read the bank (retrievedAt) over 2 days ago, the data is at least that old: warn.
-//   3. The balance keeps moving but no new transactions arrive: the balance changed on at least
-//      TX_GAP_MIN_MOVES different days in the last TX_GAP_WINDOW_DAYS days, all more than
-//      TX_GAP_GRACE_DAYS after the newest saved transaction. Money only moves through
-//      transactions, so moves without them mean transactions have stopped (Revolut: 9-15 Dec).
-//      A quiet account never warns: no spending means no moves. Monthly interest moves it once a
-//      month, never twice in 14 days. The 3 days' grace covers banks that list a payment a day
-//      or two after the balance changes.
+//   3. The balance moves but no new transactions arrive (see transactionGap). Money only moves
+//      through transactions, so moves without them mean transactions have stopped (Revolut:
+//      9-15 Dec, and again from 24 Dec while the balance kept updating).
 // Accounts from other providers (Enable Banking) send no `feed`, so only rule 3 applies to them.
 const BANK_DATA_STALE_MS = 2 * 24 * 60 * 60 * 1000;
 const TX_GAP_GRACE_DAYS = 3;
@@ -826,24 +822,50 @@ function localDayLabel(time) {
     return day.getDate() + ' ' + MONTH_NAMES[day.getMonth()];
 }
 
-// Rule 3: { newest, moves } when the balance moved on TX_GAP_MIN_MOVES+ days with no transactions, else null.
-function transactionGap(account, now) {
-    if (!Array.isArray(account.transactions) || !Array.isArray(account.history)) return null;
+// The day of an account's newest saved transaction (YYYY-MM-DD), or null if it has none.
+function newestTransactionDay(account) {
     let newest = null;
-    account.transactions.forEach(t => {
+    (Array.isArray(account && account.transactions) ? account.transactions : []).forEach(t => {
         if (t && typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(t.date) && (!newest || t.date > newest)) newest = t.date.slice(0, 10);
     });
+    return newest;
+}
+
+// Rule 3 (tightened 31 Dec): { newest } when the balance moved with no transactions to
+// explain it, else null.
+// A balance point Isar saw (history, one per day the balance changed) is compared with the one
+// before it. The move between them is UNEXPLAINED when the earlier point is from a day AFTER the
+// newest saved transaction: then no listed transaction can be the reason the balance changed.
+// (A point on the newest transaction's own day doesn't count: that day's payments may have come
+// after Isar read the balance.) It warns when either:
+//   a. one unexplained move was seen more than TX_GAP_GRACE_DAYS days ago: by then even a payment
+//      still pending when Isar saw the move has settled and should be listed (Revolut lists a
+//      payment a day or two later). This is the one that fires for a feed that stops while the
+//      balance keeps updating (24 Dec), even if the balance only moved once or twice since; or
+//   b. unexplained moves on TX_GAP_MIN_MOVES+ different days, all more than TX_GAP_GRACE_DAYS
+//      after the newest transaction: the balance keeps moving and nothing arrives (9-15 Dec).
+// Only moves in the last TX_GAP_WINDOW_DAYS days count. A quiet account never warns: no spending
+// means no moves (Revolut's THB and AUD pockets). Neither does one whose transactions keep coming:
+// each new transaction moves `newest` past the earlier balance points.
+function transactionGap(account, now) {
+    if (!Array.isArray(account.transactions) || !Array.isArray(account.history)) return null;
+    const newest = newestTransactionDay(account);
     if (!newest) return null;                            // no transactions at all yet: nothing to compare
     const after = shiftISODate(newest, TX_GAP_GRACE_DAYS);
+    const settledBy = localISODate(new Date(now - TX_GAP_GRACE_DAYS * 24 * 60 * 60 * 1000));
     const windowStart = localISODate(new Date(now - TX_GAP_WINDOW_DAYS * 24 * 60 * 60 * 1000));
     const seen = account.history.filter(h => h && !h.fromTransactions && typeof h.balance === 'number' && typeof h.date === 'string')
         .slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     const moveDays = new Set();
+    let settledMove = false;
     for (let i = 1; i < seen.length; i++) {
         const moved = Math.abs(seen[i].balance - seen[i - 1].balance) >= 0.005;
-        if (moved && seen[i].date > after && seen[i].date >= windowStart) moveDays.add(seen[i].date);
+        if (!moved || seen[i - 1].date <= newest || seen[i].date < windowStart) continue;
+        if (seen[i].date <= settledBy) settledMove = true;
+        if (seen[i].date > after) moveDays.add(seen[i].date);
     }
-    return moveDays.size >= TX_GAP_MIN_MOVES ? { newest: newest, moves: moveDays.size } : null;
+    if (!settledMove && moveDays.size < TX_GAP_MIN_MOVES) return null;
+    return { newest: newest };
 }
 
 // The warnings for one connected account, most important first: [{ short, detail, wholeBank }].
@@ -872,9 +894,13 @@ function bankDataWarnings(account, now) {
     const gap = transactionGap(account, now);
     if (gap) {
         const day = formatGraphDate(Date.parse(gap.newest + 'T00:00:00Z'), true);
+        // BankSync: its transactions sync has stuck twice while the balance kept updating (Dec 2026),
+        // and reconnecting the bank in BankSync's app restarted it both times.
         warnings.push({ wholeBank: false, short: 'No new transactions since ' + day,
-            detail: 'its balance changed on ' + gap.moves + ' different days, but its newest transaction is from ' + day +
-                '. The bank may have stopped sending transactions, so recent spending is missing. ' + fix });
+            detail: 'no new transactions since ' + day + ', but the balance has changed since then, so recent spending is missing. ' +
+                (banksync
+                    ? 'BankSync\'s transaction sync may be stuck. Reconnect the bank in the BankSync app (open the bank there and reconnect it) to restart it.'
+                    : 'The bank may have stopped sending transactions. ' + fix) });
     }
     return warnings;
 }

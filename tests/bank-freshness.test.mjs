@@ -152,7 +152,7 @@ test('null balanceAsOf is unknown, not stale: no warning on its own', () => {
     const acc = revolut({ bankFeed: feed({ asOf: null }) });
     assert.deepEqual(shorts(app, acc), []);
     // Without the bank's date, BankSync's answer may be old data: the row says "Checked", not "Updated".
-    assert.equal(plain(app.freshnessWords([acc], NOW)).row, 'Checked 5m ago');
+    assert.equal(plain(app.freshnessWords([acc], NOW)).row, 'Checked 5m ago · transactions to 14 Dec');
     assert.equal(plain(app.freshnessWords([acc], NOW)).total, 'Bank balances checked 5m ago');
     // ...unless BankSync itself hasn't read the bank for over 2 days: then the data is at least that old.
     const notRead = revolut({ bankFeed: feed({ asOf: null, retrievedAt: new Date(2026, 11, 12, 8, 0).getTime() }) });
@@ -173,7 +173,8 @@ test('balance moving with no new transactions: warns (the Revolut freeze, 9-15 D
     });
     assert.deepEqual(shorts(app, acc), ['No new transactions since 9 Dec']);
     const problem = plain(app.bankTransactionProblems(acc, NOW))[0];
-    assert.match(problem, /^Revolut · AUD Account: its balance changed on 2 different days, but its newest transaction is from 9 Dec/);
+    assert.match(problem, /^Revolut · AUD Account: no new transactions since 9 Dec, but the balance has changed since then/);
+    assert.match(problem, /BankSync's transaction sync may be stuck\. Reconnect the bank in the BankSync app/);
 });
 
 test('no transaction-gap warning: quiet account, monthly interest, a move within the grace days, worked-out points', () => {
@@ -259,4 +260,75 @@ test('applyIncomingAccount stores the feed from bank-sync, for new and existing 
     // A provider that sends no feed (or stops sending it): the old one is dropped, not kept forever.
     assert.equal(app.applyIncomingAccount({ ...incoming, feed: undefined }), 'changed');
     assert.equal(saved.bankFeed, undefined);
+});
+
+// ---------------------------------------------------------------------------------------------
+// The tightened transaction-gap rule (31 Dec): BankSync's Revolut transactions stopped on 24 Dec
+// while its balance kept updating, and the old rule (two moves, all 3+ days after the newest
+// transaction) stayed quiet. A move counts only when the balance point BEFORE it is from a day
+// after the newest transaction, so no listed transaction can explain it.
+// ---------------------------------------------------------------------------------------------
+
+const DEC31 = new Date(2026, 11, 31, 12, 0).getTime();     // 31 Dec 2026, noon, local time
+const gapShorts = (app, acc) => plain(app.bankDataWarnings(acc, DEC31)).map(w => w.short);
+
+function revolutEur(extra) {
+    return revolut({ bankAccountId: 'eur', name: 'EUR Account', currency: 'EUR', balanceAt: DEC31 - 5 * 60 * 1000,
+        bankFeed: { status: 'connected', asOf: null, retrievedAt: null }, ...extra });
+}
+
+test('the 24 Dec freeze: balance keeps moving, transactions stop at 24 Dec: warns, and the row says how far they go', () => {
+    const app = loadBrowser(APP_FILES);
+    const acc = revolutEur({
+        transactions: [{ id: 'a', date: '2026-12-22', amount: -22.11, currency: 'EUR' }, { id: 'b', date: '2026-12-24', amount: -24.96, currency: 'EUR' }],
+        history: [
+            { date: '2026-12-20', balance: 120 },
+            { date: '2026-12-24', balance: 84.5 },      // the newest transaction's own day: may include it
+            { date: '2026-12-26', balance: 80 },        // first move with nothing listed after it
+            { date: '2026-12-27', balance: 75.2 },      // seen 4 days ago: it should be listed by now
+            { date: '2026-12-30', balance: 62.58 }
+        ]
+    });
+    assert.deepEqual(gapShorts(app, acc), ['No new transactions since 24 Dec']);
+    const problem = plain(app.bankTransactionProblems(acc, DEC31)).find(p => /no new transactions/.test(p));
+    assert.match(problem, /^Revolut · EUR Account: no new transactions since 24 Dec, but the balance has changed since then/);
+    assert.match(problem, /Reconnect the bank in the BankSync app/);
+    assert.match(app.rowFreshnessHTML([acc]), /row-stale.*No new transactions since 24 Dec/);
+    // Without the warning (healthy), the row says "Checked …" plus the newest transaction's day.
+    const healthy = revolutEur({ transactions: [{ id: 'c', date: '2026-12-30', amount: -3, currency: 'EUR' }], history: [{ date: '2026-12-30', balance: 50 }] });
+    assert.equal(plain(app.freshnessWords([healthy], DEC31)).row, 'Checked 5m ago · transactions to 30 Dec');
+});
+
+test('one unexplained move warns only once it is more than 3 days old (a pending payment settles first)', () => {
+    const app = loadBrowser(APP_FILES);
+    const tx = [{ id: 'a', date: '2026-12-20', amount: -5, currency: 'EUR' }];
+    const old = revolutEur({ transactions: tx, history: [{ date: '2026-12-21', balance: 90 }, { date: '2026-12-27', balance: 70 }] });
+    assert.deepEqual(gapShorts(app, old), ['No new transactions since 20 Dec']);
+    const recent = revolutEur({ transactions: tx, history: [{ date: '2026-12-21', balance: 90 }, { date: '2026-12-30', balance: 70 }] });
+    assert.deepEqual(gapShorts(app, recent), [], 'seen yesterday: the payment may still be pending, so no alarm yet');
+});
+
+test('idle pockets stay quiet: no transactions, or old ones with a balance that never moves (Revolut THB and AUD)', () => {
+    const app = loadBrowser(APP_FILES);
+    const thb = revolutEur({ bankAccountId: 'thb', name: 'THB Account', currency: 'THB', transactions: [], history: [{ date: '2026-11-20', balance: 0.19 }] });
+    assert.deepEqual(gapShorts(app, thb), []);
+    const aud = revolutEur({ bankAccountId: 'aud', name: 'AUD Account', currency: 'AUD',
+        transactions: [{ id: 'z', date: '2026-11-02', amount: -10, currency: 'AUD' }],
+        history: [{ date: '2026-11-02', balance: 0.91 }, { date: '2026-11-20', balance: 0.91 }] });
+    assert.deepEqual(gapShorts(app, aud), []);
+});
+
+test('a healthy account stays quiet, even when Isar sees balance changes a day late and today\'s payment is pending', () => {
+    const app = loadBrowser(APP_FILES);
+    const flowing = revolutEur({
+        transactions: [{ id: 'a', date: '2026-12-25', amount: -5, currency: 'EUR' }, { id: 'b', date: '2026-12-27', amount: -7, currency: 'EUR' },
+            { id: 'c', date: '2026-12-29', amount: -4, currency: 'EUR' }],
+        history: [
+            { date: '2026-12-26', balance: 95 },       // 25 Dec's payment, seen the next day
+            { date: '2026-12-28', balance: 88 },       // 27 Dec's, seen the next day
+            { date: '2026-12-30', balance: 84 },       // 29 Dec's, seen the next day
+            { date: '2026-12-31', balance: 80 }        // today's payment: still pending, not listed yet
+        ]
+    });
+    assert.deepEqual(gapShorts(app, flowing), []);
 });
