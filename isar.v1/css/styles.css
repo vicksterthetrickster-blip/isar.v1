@@ -275,6 +275,19 @@
         .auth-error { font-size: 0.8125rem; color: var(--c-danger); }
         .auth-note { font-size: 0.75rem; color: var(--c-faint); text-align: center; margin-top: 4px; }
 
+        /* --- App lock (lock.js, security.js; reuses the sign-in styles above) --- */
+        .lock-screen { z-index: 90; }                                    /* under pop-ups (100), so "Sign out?" can ask */
+        .lock-cover { position: absolute; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center; background: var(--c-bg); }
+        .lock-heading { text-align: center; }
+        .lock-screen .auth-link { min-height: 44px; }
+        .lock-entry { display: flex; flex-direction: column; gap: 12px; }
+        .pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .pin-pad button { min-height: 56px; border-radius: 14px; border: 1px solid var(--c-line); background: var(--c-raised); color: var(--c-text); font-size: 1.5rem; font-weight: 600; cursor: pointer; }
+        .pin-pad button:active { background: var(--c-line); }
+        .security-list { display: flex; flex-direction: column; gap: 16px; }
+        .security-list .settings-row { min-height: 44px; }
+        .security-choice .form-select { width: auto; max-width: 60%; }
+
         /* --- First-run setup (reuses the sign-in styles above) --- */
         .setup-screen { z-index: 90; overflow: hidden; }                 /* under pop-ups (100), so "add a bank" works */
         .setup-screen .auth-view { min-height: 0; }

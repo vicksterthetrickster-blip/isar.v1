@@ -134,6 +134,8 @@ async function readServerReply(reply) {
     const error = new Error(serverReplyMessage(reply, data));
     error.status = reply.status;                       // lets a caller tell "nothing happened" from a part-done job
     if (data && typeof data.code === 'string') error.code = data.code;
+    if (data && typeof data.attemptsLeft === 'number') error.attemptsLeft = data.attemptsLeft;      // a wrong PIN (api/lock.js)
+    if (error.code === 'locked') onServerLocked();     // the app lock closed meanwhile: back to the lock screen (lock.js)
     throw error;
 }
 
@@ -344,6 +346,7 @@ async function finishBankConnect() {
     }
 
     showToast('Saving your connection…');
+    let codeUsed = true;
     try {
         const data = await callServer('/api/bank-complete', { method: 'POST', body: { code: pending.code, state: pending.state } });
         const message = data.bank + ' connected · ' + data.accounts.length + (data.accounts.length === 1 ? ' account' : ' accounts');
@@ -356,10 +359,11 @@ async function finishBankConnect() {
         }
         return true;
     } catch (e) {
+        codeUsed = e.code !== 'locked';      // refused before the bank was asked: still good after unlocking
         showToast(e.message);
         return false;
     } finally {
-        try { localStorage.removeItem(BANK_RETURN_KEY); } catch (e) {}   // a code only works once
+        try { if (codeUsed) localStorage.removeItem(BANK_RETURN_KEY); } catch (e) {}   // a code only works once
     }
 }
 
@@ -416,6 +420,29 @@ function mergeBankTransactions(saved, incoming, from, truncated) {
         return t.date < from && t.category !== 'Pending';
     });
     return kept.concat(incoming);
+}
+
+// YOUR day for a BankSync transaction (1 Jan 2027). BankSync's days are Sydney days, so in Spain
+// a payment made after about 14:00 showed the next day. When the server also sends `postedAt`
+// (the moment the bank posted it, UTC), that moment is put in this device's time zone:
+//   - A payment can't come after it was posted, and it can't come before the start of BankSync's
+//     (Sydney) day. So if the posting moment is on the DAY BEFORE in your zone, the payment was
+//     on that day too: it's moved there.
+//   - Any other answer proves nothing (a card payment often posts a day or two after you paid),
+//     so the day stays as BankSync sent it. A day is never moved later, nor by more than one.
+// The id stays the same, so a saved copy with the old day is replaced, never doubled.
+// `postedAt` is dropped after this, so saved transactions keep their usual shape. Transactions
+// without it (Enable Banking, or a bank that doesn't send the moment) are left exactly as they came.
+function bankDayInYourZone(t) {
+    if (!t || typeof t !== 'object' || !('postedAt' in t)) return t;
+    const rest = Object.assign({}, t);
+    delete rest.postedAt;
+    const posted = typeof t.postedAt === 'string' ? new Date(t.postedAt) : null;
+    if (!posted || isNaN(posted.getTime()) || typeof rest.date !== 'string' || !isRealISODate(rest.date)) return rest;
+    const [year, month, day] = rest.date.split('-').map(Number);
+    const dayBefore = localISODate(new Date(year, month - 1, day - 1));
+    if (localISODate(posted) === dayBefore) rest.date = dayBefore;
+    return rest;
 }
 
 // The empty-answer guard (25 Dec). True when the bank called its list complete but sent NOTHING,
@@ -505,7 +532,7 @@ async function syncBankTransactions(account) {
 //     aren't worked out before it (rebuildHistoryFromTransactions). Missing beats wrong.
 function useBankTransactions(account, data, from, first, recheck) {
     const key = account.provider + ':' + account.bankAccountId;
-    const incoming = Array.isArray(data.transactions) ? data.transactions : [];
+    const incoming = (Array.isArray(data.transactions) ? data.transactions : []).map(bankDayInYourZone);
     const truncated = data.truncated === true;
     // Bank entries the server couldn't read safely (e.g. no in/out marker): told, never hidden.
     bankTxSkipped[key] = Array.isArray(data.skipped) ? data.skipped.filter(s => typeof s === 'string' && s) : [];

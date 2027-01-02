@@ -2,6 +2,7 @@
 // Files starting with "_" aren't web addresses; they're just code the other api/ files use.
 //
 //   requireUser() / findUser()          is this request from a signed-in Isar person?
+//   isLocked() / sessionIdOf()          did they turn the app lock on, and is this sign-in locked?
 //   publicMessage() / userError()       what the browser is told when something fails
 //   isOwner()                           is this the owner (for owner-only providers)?
 //   requireCron()                       is this Vercel's daily scheduler (api/cron-*.js)?
@@ -60,14 +61,59 @@ function authUnavailable(cause) {
 // checked at all (so a Supabase outage doesn't tell a signed-in person to sign in again).
 //   const user = await requireUser(request, response);
 //   if (!user) return;
-export async function requireUser(request, response, signInMessage = 'Sign in to Isar first.') {
+// It also refuses a LOCKED sign-in (423, code 'locked'), so every endpoint that asks who you are
+// respects the app lock without having to remember to. `allowLocked` is for api/lock.js only, which
+// does the unlocking (tools/check-api-auth.mjs checks nobody else uses it).
+export async function requireUser(request, response, signInMessage = 'Sign in to Isar first.', { allowLocked = false } = {}) {
     try {
         const user = await findUser(request);
-        if (!user) response.status(401).json({ ok: false, error: signInMessage });
+        if (!user) {
+            response.status(401).json({ ok: false, error: signInMessage });
+            return null;
+        }
+        if (!allowLocked && await isLocked(request)) {
+            response.status(423).json({ ok: false, code: 'locked', error: 'Isar is locked. Unlock it first.' });
+            return null;
+        }
         return user;
     } catch (error) {
         console.error('[isar api] sign-in check failed:', error.cause || error);
         response.status(503).json({ ok: false, error: SIGN_IN_UNAVAILABLE });
+        return null;
+    }
+}
+
+// --- The app lock (supabase/migrations/20270102000000_app_lock.sql) ---
+// The database decides, by its own clock: this asks it, as the person. Only a clear "true" counts
+// as unlocked. No answer, or an odd one, throws like an unreachable sign-in check does (503), so an
+// outage never lets a locked sign-in through. The one exception is a database that doesn't have the
+// lock yet (the migration hasn't been run): then nobody can have turned it on.
+export async function isLocked(request) {
+    let reply, body;
+    try {
+        reply = await fetch(SUPABASE_URL + '/rest/v1/rpc/app_lock_open', {
+            method: 'POST',
+            headers: userHeaders(request),
+            body: '{}',
+            signal: AbortSignal.timeout(AUTH_TIMEOUT_MS)
+        });
+        body = await reply.json();
+    } catch (e) {
+        throw authUnavailable(e);
+    }
+    if (reply.status === 404 && body && body.code === 'PGRST202') return false;       // "no such function"
+    if (!reply.ok) throw authUnavailable(new Error('The lock check answered ' + reply.status));
+    return body !== true;
+}
+
+// Which sign-in this is (Supabase's session id, the same for every renewal of the pass). ONLY call it
+// after requireUser: Supabase has then checked the pass is genuine, and this just reads it.
+export function sessionIdOf(request) {
+    try {
+        const pass = String(request.headers.authorization || '').replace(/^Bearer /, '');
+        const id = String(JSON.parse(Buffer.from(pass.split('.')[1], 'base64url').toString()).session_id);
+        return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id : null;
+    } catch (e) {
         return null;
     }
 }
@@ -159,8 +205,8 @@ export function appUrl(request) {
 
 // --- Talking to the database AS THE PERSON, never as an admin ---
 // This is the heart of keeping bank connections private. Endpoints a person calls never use a
-// master key for the database (only the daily job, through _service-role.js, and the sign-in
-// delete in delete-account.js do). When it saves or reads a row it forwards the person's own sign-in pass, so
+// master key for the database (only the daily job, through _service-role.js, the sign-in delete in
+// delete-account.js, and the PIN / Face ID check in lock.js do). When it saves or reads a row it forwards the person's own sign-in pass, so
 // Supabase applies the same "you can only touch your own rows" rules it applies in the app.
 // A bug here can't leak someone else's connections: the database itself refuses.
 function userHeaders(request) {

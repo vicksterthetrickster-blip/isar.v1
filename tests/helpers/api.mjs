@@ -19,8 +19,12 @@ export function mockFetch(routes) {
     const calls = [];
     globalThis.fetch = async (url, options = {}) => {
         url = String(url);
+        // The app-lock question every endpoint asks (_server.js isLocked). Unless a test has a route
+        // naming app_lock, it's the database from before the lock existed, and isn't counted in `calls`.
+        const lockAsked = url.endsWith('/rpc/app_lock_open');
+        const route = routes.find(([pattern]) => (pattern instanceof RegExp ? pattern.test(url) : url.includes(pattern)) && (!lockAsked || String(pattern).includes('app_lock')));
+        if (!route && lockAsked) return json(404, { code: 'PGRST202' });
         calls.push({ url, options });
-        const route = routes.find(([pattern]) => (pattern instanceof RegExp ? pattern.test(url) : url.includes(pattern)));
         if (!route) throw new Error('Unexpected fetch in test: ' + url);
         return route[1](url, options);
     };

@@ -454,6 +454,30 @@ export function transactionDate(tx) {               // exported for tests/banksy
     return settled;
 }
 
+// The exact moment the bank posted a transaction, as an ISO time in UTC, or null (1 Jan 2027).
+// BankSync's days (`date`, `authorizedDate`) are SYDNEY days: a top-up made at 15:29 on 23 Dec in
+// Spain (2026-12-23T14:29:33Z) came with authorizedDate 24 Dec. Revolut's raw data also carries
+// `providerPostingDateTime`, a real moment in UTC (not in BankSync's spec; other banks may not
+// send it). The server runs in UTC and doesn't know your time zone, so it only passes the moment
+// on; the app turns it into YOUR day (bankDayInYourZone in js/bankconnect.js).
+// Only a full time with a zone (Z or +hh:mm) counts. A time of exactly midnight is ignored: that
+// is how a day with no time gets written, and it isn't a real moment. That means midnight as
+// written, and also exact midnight in SYDNEY: CommBank's Travel Money card sent
+// 2026-12-20T13:00:00Z, which is 00:00:00 on 21 Dec in Sydney (AEDT, UTC+11): a Sydney day.
+const POSTED_AT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+const SYDNEY_CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Australia/Sydney', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function isSydneyMidnight(time) {
+    return time % 1000 === 0 && SYDNEY_CLOCK.format(new Date(time)) === '00:00:00';
+}
+export function postedMoment(tx) {                   // exported for tests/banksync-dates.test.mjs
+    const value = tx.providerPostingDateTime;
+    if (typeof value !== 'string' || !POSTED_AT_PATTERN.test(value)) return null;
+    if (/T00:00(:00(\.0+)?)?(Z|[+-])/.test(value)) return null;
+    const time = Date.parse(value);
+    if (!Number.isFinite(time) || isSydneyMidnight(time)) return null;
+    return new Date(time).toISOString();
+}
+
 function toIsarTransaction(tx, index) {
     const amount = Number(tx.amount);                  // BankSync signs it: positive = money in, like Isar
     const date = transactionDate(tx);
@@ -465,6 +489,8 @@ function toIsarTransaction(tx, index) {
         description: description.trim().slice(0, 140),
         category: tx.pending ? 'Pending' : (textOf(tx.category) || textOf(tx.providerCategory)).slice(0, 60),
         amount: amount,
+        // When the bank posted it (UTC), or null. Used once by the app to pick your own day, then dropped.
+        postedAt: postedMoment(tx),
         // The currency of this amount, or null if the bank didn't say. The app only works out past
         // balances from transactions all in the account's own currency (bankconnect.js): a travel
         // card's list mixes currencies, and adding baht to dollars gave nonsense (13 Dec).

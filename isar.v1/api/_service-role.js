@@ -1,4 +1,4 @@
-// api/_service-role.js — the database with the SERVICE-ROLE key, for scheduled jobs only.
+// api/_service-role.js — the database with the SERVICE-ROLE key, for scheduled jobs and the app lock.
 //
 // Everywhere else the server talks to the database AS THE PERSON (their own sign-in pass, see
 // _server.js), so the "own rows only" rules apply. A scheduled job (api/cron-daily.js) runs with
@@ -6,7 +6,8 @@
 // rules. That makes it a master key, so it is kept on a short lead:
 //   - It's read from SUPABASE_SERVICE_ROLE_KEY (Vercel's environment variables) and nowhere else.
 //     It is never in this repo, never sent to the browser, never logged and never put in an error.
-//   - Only api/cron-*.js files may import this file, and only this file and delete-account.js may
+//   - Only api/cron-*.js files and api/lock.js may import this file (lock.js only for the
+//     app_lock_server_* database functions, after requireUser), and only this file and delete-account.js may
 //     name the key at all (tools/check-api-auth.mjs fails `npm run check` otherwise).
 //   - Errors carry only the HTTP status and Supabase's short error code, never the reply text
 //     (which can quote row values).

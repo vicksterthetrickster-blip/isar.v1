@@ -12,7 +12,7 @@
 // visitor can call this is done in Vercel's firewall, not here: see the report's user steps.)
 
 import { providerForCountry, extraProvidersForCountry, canUse } from './_providers.js';
-import { requireUser, findUser, publicMessage } from './_server.js';
+import { requireUser, findUser, isLocked, publicMessage } from './_server.js';
 
 const BANK_LIST_CACHE_MS = 6 * 60 * 60 * 1000;
 const bankListCache = new Map();          // 'provider:country' -> { at, promise }
@@ -55,7 +55,12 @@ export default async function handler(request, response) {
         const banks = listed.map(bank => ({ ...bank, provider: provider.name }));
         // Brokers and crypto exchanges (SnapTrade) are listed after the banks, in every country,
         // but only for someone allowed to use them (signed out or not the owner = just the banks).
-        if (!user) user = await findUser(request).catch(() => null);
+        // A locked sign-in gets just the banks too (isLocked, _server.js).
+        if (!user) {
+            user = await findUser(request).catch(() => null);
+            const getsMore = extraProvidersForCountry(country).some(extra => canUse(extra, user));
+            if (getsMore && await isLocked(request).catch(() => true)) user = null;
+        }
         for (const extra of extraProvidersForCountry(country)) {
             if (!canUse(extra, user)) continue;
             (await extra.listBanks(country, { user })).forEach(bank => banks.push({ ...bank, provider: extra.name }));

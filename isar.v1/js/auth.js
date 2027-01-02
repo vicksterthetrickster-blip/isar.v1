@@ -130,7 +130,10 @@ async function signIn(email, password) {
     if (error) { signingInHere = false; throw friendlyAuthError(error); }
     const session = sessionFromUser(data.user);
     writeSession(session);
-    await downloadCloudDataFor(session);      // so the app opens with your data straight away (cloud.js)
+    await Promise.all([
+        downloadCloudDataFor(session),        // so the app opens with your data straight away (cloud.js)
+        learnLock(session)                    // app lock on? Then it opens at the lock screen instead (lock.js)
+    ]);
     return session;
 }
 
@@ -207,6 +210,7 @@ async function updateProfile(name, email) {
 async function signOut() {
     if (AUTH_SESSION && !AUTH_SESSION.demo) {
         await flushCloudUpload();                 // don't lose a change that hasn't uploaded yet (cloud.js)
+        await endLockedSession();                 // app lock on: this sign-in is locked as well as ended (lock.js)
         // 'local' = sign out on this device only, which works offline too
         if (SUPABASE_CLIENT) {
             try { await SUPABASE_CLIENT.auth.signOut({ scope: 'local' }); } catch (e) {}
@@ -214,11 +218,13 @@ async function signOut() {
         // Privacy on shared devices: your data leaves the device with you (signing in brings it
         // back from your account). Skipped if a change couldn't upload (offline), so that
         // change isn't lost: it uploads the next time you sign in on this device.
+        // (With the app lock on, that waiting copy is encrypted.)
         if (!cloudMeta.dirtyAt) {
-            try {
-                localStorage.removeItem(STORAGE_KEY);
-                localStorage.removeItem(CLOUD_META_KEY);
-            } catch (e) {}
+            removeDeviceCopy();                   // storage.js
+            try { localStorage.removeItem(CLOUD_META_KEY); } catch (e) {}
+            writeLockNote(null);
+        } else {
+            await deviceCopySaved();
         }
     }
     // Always, demo too: nothing here is unsaved work, but both say something about you (which

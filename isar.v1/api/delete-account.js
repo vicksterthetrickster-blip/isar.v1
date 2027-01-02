@@ -26,7 +26,8 @@ import { providerOf } from './_providers.js';
 // Every table holding the person's data. A new table with a user_id column belongs here too,
 // unless people can't delete their own rows in it: daily_snapshots (written only by
 // api/cron-daily.js) goes when the sign-in is deleted below, through "on delete cascade"
-// (tests/daily-snapshots-sql.test.mjs checks the migration says so).
+// (tests/daily-snapshots-sql.test.mjs checks the migration says so). The app lock's own tables
+// (isar_private.app_lock...) go the same way.
 export const USER_TABLES = ['bank_connections', 'user_data'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ADMIN_TIMEOUT_MS = 10000;

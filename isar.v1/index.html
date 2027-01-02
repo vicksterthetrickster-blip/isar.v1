@@ -470,6 +470,10 @@
                             <span class="row-label"><span class="row-icon">🔗</span>Linked accounts</span>
                             <span class="row-value"><span id="profile-linked-count"></span> ›</span>
                         </div>
+                        <div class="settings-row" role="button" tabindex="0" onclick="openSecurity()">
+                            <span class="row-label"><span class="row-icon">🔒</span><span>Security<small class="row-sub">PIN, Face ID, auto-lock, timed log out</small></span></span>
+                            <span class="row-value">›</span>
+                        </div>
                     </div>
                 </div>
 
@@ -675,6 +679,71 @@
             </form>
         </div>
 
+        <!-- The app lock (lock.js). Only asks: the PIN and Face ID are checked on Isar's server, and
+             nothing of yours is loaded behind this screen until the server says it's you. -->
+        <div id="lock-screen" class="auth-screen lock-screen" hidden>
+            <div id="lock-wait" class="auth-view" hidden>
+                <div class="auth-hero">
+                    <img src="icons/icon-192.png" alt="" class="auth-logo">
+                    <h1 class="auth-heading">Isar is locked</h1>
+                    <p class="auth-tagline" id="lock-wait-text" role="status"></p>
+                </div>
+                <button class="auth-btn primary" id="lock-retry" onclick="checkAtGate()" hidden>Try again</button>
+                <button class="auth-link" onclick="signOutFromLock()">Sign out</button>
+            </div>
+
+            <form id="lock-pin" class="auth-view" hidden onsubmit="submitLockPin(event)" novalidate>
+                <h1 class="auth-heading lock-heading">Isar is locked</h1>
+                <p class="auth-sub lock-heading" id="lock-sub"></p>
+                <div id="lock-pin-entry" class="lock-entry">
+                    <!-- inputmode="none": the keypad below is used instead of the phone's keyboard -->
+                    <input class="auth-input auth-code" id="lock-pin-input" type="password" inputmode="none" autocomplete="off" maxlength="12" aria-label="PIN">
+                    <div class="pin-pad" role="group" aria-label="Keypad">
+                        <button type="button" data-key="1" onclick="pressPinKey(this)">1</button>
+                        <button type="button" data-key="2" onclick="pressPinKey(this)">2</button>
+                        <button type="button" data-key="3" onclick="pressPinKey(this)">3</button>
+                        <button type="button" data-key="4" onclick="pressPinKey(this)">4</button>
+                        <button type="button" data-key="5" onclick="pressPinKey(this)">5</button>
+                        <button type="button" data-key="6" onclick="pressPinKey(this)">6</button>
+                        <button type="button" data-key="7" onclick="pressPinKey(this)">7</button>
+                        <button type="button" data-key="8" onclick="pressPinKey(this)">8</button>
+                        <button type="button" data-key="9" onclick="pressPinKey(this)">9</button>
+                        <button type="button" data-key="back" onclick="pressPinKey(this)" aria-label="Delete last digit">⌫</button>
+                        <button type="button" data-key="0" onclick="pressPinKey(this)">0</button>
+                        <span></span>
+                    </div>
+                    <button class="auth-btn primary" type="submit">Unlock</button>
+                </div>
+                <p class="auth-error lock-error" id="lock-error" role="alert" hidden></p>
+                <button type="button" class="auth-btn secondary" id="lock-face" onclick="unlockWithPasskey(this)" hidden></button>
+                <button type="button" class="auth-link" id="lock-forgot" onclick="openForgotPin()">Forgot PIN?</button>
+                <button type="button" class="auth-link" onclick="signOutFromLock()">Sign out</button>
+            </form>
+
+            <form id="lock-password" class="auth-view" hidden onsubmit="submitLockPassword(event)" novalidate>
+                <button type="button" class="auth-back" onclick="showPinView()" aria-label="Back">‹</button>
+                <h1 class="auth-heading">Enter your password</h1>
+                <p class="auth-sub">Your Isar password for <span id="lock-email"></span>. Then you choose a new PIN.</p>
+                <input class="auth-input" id="lock-password-input" type="password" aria-label="Password" placeholder="Password" autocomplete="current-password">
+                <p class="auth-error lock-error" id="lock-password-error" role="alert" hidden></p>
+                <button class="auth-btn primary" type="submit">Continue</button>
+                <p class="auth-note">Forgot the password too? Sign out, then tap "Forgot password?". After a password change, a new PIN can only be set 24 hours later.</p>
+            </form>
+
+            <form id="lock-newpin" class="auth-view" hidden onsubmit="submitLockNewPin(event)" novalidate>
+                <button type="button" class="auth-back" onclick="showPinView()" aria-label="Back">‹</button>
+                <h1 class="auth-heading">Choose a new PIN</h1>
+                <p class="auth-sub">6 to 12 digits. Not your phone's passcode or a birthday.</p>
+                <input class="auth-input auth-code" id="lock-newpin-1" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="New PIN" placeholder="New PIN">
+                <input class="auth-input auth-code" id="lock-newpin-2" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="New PIN again" placeholder="Again">
+                <p class="auth-error lock-error" id="lock-newpin-error" role="alert" hidden></p>
+                <button class="auth-btn primary" type="submit">Save and open Isar</button>
+            </form>
+        </div>
+
+        <!-- Covers the app while it's in the background or locking (lock.js), so balances don't show in the app switcher -->
+        <div id="lock-cover" class="lock-cover" aria-hidden="true" hidden><img src="icons/icon-192.png" alt="" class="auth-logo"></div>
+
         <!-- Short message that slides in at the top (showToast in ui.js) -->
         <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
@@ -713,6 +782,8 @@
     <script src="js/dataprivacy.js"></script>
     <script src="js/logos.js"></script>
     <script src="js/ui.js"></script>
+    <script src="js/lock.js"></script>
+    <script src="js/security.js"></script>
     <script src="js/signin.js"></script>
     <script src="js/setup.js"></script>
     <script src="js/main.js"></script>

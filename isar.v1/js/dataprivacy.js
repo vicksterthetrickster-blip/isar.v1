@@ -106,6 +106,8 @@ function resetSavedData() {
         'Clear', async () => {
         if (real) {
             if (isOffline()) return showToast('You\'re offline. Try again when you\'re connected');
+            // A locked sign-in's delete isn't refused out loud: it just deletes nothing (lock.js).
+            if (!(await stillUnlocked())) return;
             const resumeUploads = await pauseCloudUploads();
             try {
                 const { error } = await SUPABASE_CLIENT.from(CLOUD_TABLE).delete().eq('user_id', getSession().userId);
@@ -120,7 +122,7 @@ function resetSavedData() {
             try { localStorage.removeItem(CLOUD_META_KEY); } catch (e) {}
             removeDataFromBefore();     // old pretend-sign-in copies on this device go too (cloud.js)
         }
-        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+        removeDeviceCopy();         // storage.js
         clearLogoStore();
         forgetFxSeries();           // forex.js: the saved rate history lists your currencies
         forgetBankCountry();        // bankconnect.js
@@ -186,10 +188,9 @@ async function deleteMyAccount() {
 
 // Everything about you on this device goes, and you're signed out here.
 async function forgetThisDevice() {
-    try {
-        localStorage.removeItem(STORAGE_KEY);
-        if (CLOUD_META_KEY) localStorage.removeItem(CLOUD_META_KEY);
-    } catch (e) {}
+    removeDeviceCopy();             // storage.js
+    try { if (CLOUD_META_KEY) localStorage.removeItem(CLOUD_META_KEY); } catch (e) {}
+    writeLockNote(null);            // lock.js
     removeDataFromBefore();
     clearLogoStore();
     forgetFxSeries();               // forex.js: the saved rate history lists your currencies

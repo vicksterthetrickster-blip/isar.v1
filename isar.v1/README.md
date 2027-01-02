@@ -52,6 +52,8 @@ Run it before every commit. The tools live outside this folder so Vercel never d
 | `js/support.js` | Help, Privacy & terms and About pages (must stay true to what the app does) |
 | `js/logos.js` | Bank icons: real logo (logo.dev or the provider's) in off-white on the bank's colour |
 | `js/ui.js` | Native feel: menus, slide-over screens, swipe-back, pop-ups (queued), keyboard access |
+| `js/lock.js` | The app lock: lock screen, auto-lock, timed log out, Face ID prompts. Only asks; the database and `api/lock.js` decide |
+| `js/security.js` | Account → Security: turn the lock on/off, PIN, passkeys, times, sign out other devices |
 | `js/signin.js` | Sign-in screens: welcome, sign in, create account, demo |
 | `js/setup.js` | First-run setup after creating an account |
 | `js/main.js` | Tab switching and start-up (must load last) |
@@ -76,6 +78,11 @@ Run it before every commit. The tools live outside this folder so Vercel never d
 - **Every server endpoint calls `requireUser`**, and owner-only providers are only used through
   `api/_providers.js`. Scheduled endpoints (`api/cron-*.js`) call `requireCron` instead, and only
   they may use `api/_service-role.js` (the database with the master key). `npm run check` fails otherwise.
+  One exception: `api/lock.js` (the app lock), for four named database functions only.
+- **The app lock lives in the database** (`supabase/migrations/20270102000000_app_lock.sql`), never in the
+  browser code. A new table with someone's data must be added to its list of tables, or a locked
+  sign-in can read it (`supabase/tests/app_lock_security.sql` checks). Save the device copy only
+  through `storage.js` (`writeDeviceCopy`, `replaceDeviceCopy`), so it stays encrypted while the lock is on.
 - **Clear saved data:** at the bottom of the Add tab (clears the signed-in person's data, on every device).
 - **Sample data vs your own data:** Account → Preferences → "Show sample data". Off = only the
   accounts you added (sample accounts and made-up history are hidden, not deleted).

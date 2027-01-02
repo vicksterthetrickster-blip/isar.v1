@@ -111,6 +111,12 @@ function isOfflineError(error) {
 
 function reportCloudFailure(error, title) {
     if (isOfflineError(error)) return setCloudStatus('offline');
+    // With the app lock on, "refused" usually just means it has locked: ask, and only complain if not.
+    if (lockWatching) return recheckLock().then(open => { if (open) tellCloudRefused(title); });
+    tellCloudRefused(title);
+}
+
+function tellCloudRefused(title) {
     setCloudStatus('refused');
     if (cloudRefusalShown) return;
     cloudRefusalShown = true;
@@ -238,6 +244,8 @@ async function compareWithCloud() {
 
     // Nothing online yet: this is a new account, so upload what's here.
     if (!row) {
+        // A locked sign-in sees nothing either, and that isn't a new account (lock.js).
+        if (!(await checkLockOnOpen())) return;
         cloudReady = true;
         if (!cloudMeta.dirtyAt) { cloudMeta.dirtyAt = new Date().toISOString(); writeCloudMeta(); }
         await uploadToCloud();
@@ -254,7 +262,7 @@ async function compareWithCloud() {
         // and the combined copy uploads.
         const newerHere = changedHere && new Date(CLOUD_META_AT_START.dirtyAt) > new Date(row.updated_at);
         const data = changedHere ? mergeSavedData(SAVED, row.data, newerHere) : row.data;
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { warnStorageFailed(); return setCloudStatus('refused'); }
+        try { await replaceDeviceCopy(JSON.stringify(data)); } catch (e) { warnStorageFailed(); return setCloudStatus('refused'); }
         cloudMeta = { version: row.updated_at, dirtyAt: changedHere ? new Date().toISOString() : null, importOffered: cloudMeta.importOffered, combined: changedHere || undefined };
         writeCloudMeta();
         location.reload();
@@ -356,13 +364,17 @@ function transactionKey(t) {
 // Before real accounts, sign-in was pretend and data was saved under a made-up id on this
 // device. While your account has no accounts yet, each device that has old data offers it once
 // (e.g. you created the account in Safari, then signed in on the home-screen app).
+function isOldCopyKey(key) {
+    return key === 'isar.savedData.v1' || /^isar\.savedData\.v1\.user-[a-z0-9]+$/.test(key);
+}
+
 function findDataFromBefore() {
     let best = null;
     try {
         for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
             // Old ids were short letters and numbers; real accounts' ids contain dashes, and those are never offered.
-            if (key !== 'isar.savedData.v1' && !/^isar\.savedData\.v1\.user-[a-z0-9]+$/.test(key)) continue;
+            if (!isOldCopyKey(key)) continue;
             const data = JSON.parse(localStorage.getItem(key));
             const count = data && Array.isArray(data.linkedAccounts) ? data.linkedAccounts.length : 0;
             if (count && (!best || count > best.count)) best = { key: key, data: data, count: count };
@@ -377,7 +389,7 @@ function removeDataFromBefore() {
     try {
         for (let i = localStorage.length - 1; i >= 0; i--) {
             const key = localStorage.key(i);
-            if (key === 'isar.savedData.v1' || /^isar\.savedData\.v1\.user-[a-z0-9]+$/.test(key)) localStorage.removeItem(key);
+            if (isOldCopyKey(key) || key.startsWith(OLD_COPY_PREFIX)) localStorage.removeItem(key);     // encrypted ones too (lock.js)
         }
     } catch (e) {}
 }
@@ -390,8 +402,8 @@ function offerDataFromBefore() {
     writeCloudMeta();
     showConfirmDialog('Bring over your data from this phone?',
         'Isar found ' + found.count + (found.count === 1 ? ' account' : ' accounts') + ' you added before real sign-in existed. They\'ll be saved to your new account.',
-        'Bring it over', () => {
-            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, found.data, { setupDone: true }))); } catch (e) { return; }
+        'Bring it over', async () => {
+            try { await replaceDeviceCopy(JSON.stringify(Object.assign({}, found.data, { setupDone: true }))); } catch (e) { return; }
             cloudMeta.dirtyAt = new Date().toISOString();       // uploads after the reload
             writeCloudMeta();
             location.reload();

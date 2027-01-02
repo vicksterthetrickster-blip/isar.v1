@@ -7,6 +7,11 @@
 
 function showAuthScreen() {
     document.getElementById('auth-screen').hidden = false;
+    const why = takeSignedOutNote();        // the timed log out (lock.js)
+    if (why) {
+        document.getElementById('signin-sub').innerText = why;
+        return showAuthView('auth-signin');
+    }
     // Back from approving a bank in a browser that isn't signed in: signing in finishes it.
     if (pendingBankReturn()) {
         document.getElementById('signin-sub').innerText = 'Sign in to finish connecting your bank.';
@@ -142,7 +147,7 @@ function submitNewPassword(event) {
     const password = document.getElementById('newpass-password').value;
     runAuthAction(event.target, 'newpass-error', async () => {
         await setNewPassword(password);
-        await downloadCloudDataFor(getStoredSession());
+        await Promise.all([downloadCloudDataFor(getStoredSession()), learnLock(getStoredSession())]);
     }, () => location.replace(location.pathname));
 }
 

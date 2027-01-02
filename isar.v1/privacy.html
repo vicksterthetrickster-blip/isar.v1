@@ -23,7 +23,7 @@
 <main>
     <a class="top" href="/">‹ Back to Isar</a>
     <h1>Privacy policy</h1>
-    <p class="updated">Last updated 26 December 2026 · Plain English, kept deliberately short</p>
+    <p class="updated">Last updated 2 January 2027 · Plain English, kept deliberately short</p>
 
     <div class="key"><strong>The short version:</strong> Isar is a read-only net worth tracker. It never holds or moves money, it can never spend, transfer or withdraw anything, and it never sees your bank password. Your data belongs to you and is never sold or shared for advertising.</div>
 
@@ -31,7 +31,10 @@
     <p>Your name, email, the accounts you add, their balances and history, your investment holdings, and your settings. That's it — only what's needed to show you your net worth.</p>
 
     <h2>Where it's stored</h2>
-    <p>In your Isar account, hosted with Supabase on servers in Europe. Access rules ensure each person can only ever read their own data. A copy is kept on your own device so the app opens instantly and works offline; signing out removes that copy.</p>
+    <p>In your Isar account, hosted with Supabase on servers in Europe. Access rules ensure each person can only ever read their own data. A copy is kept on your own device so the app opens instantly and works offline; signing out removes that copy. With the app lock on, that copy is encrypted and Isar needs the internet to open.</p>
+
+    <h2>App lock (PIN, Face ID)</h2>
+    <p>The app lock is optional. If you turn it on, Isar saves in your Isar account: a salted, one-way hash of your PIN (never the PIN itself), the public half of each passkey you add and the name of the device it was made on, your lock times, and which sign-ins are unlocked and when they were last used. Your face and fingerprint never leave your device. Your PIN is checked on Isar's server and is never saved on your device. Your name, email, the currencies you use and bank logos on the device are not encrypted. Turning the lock off deletes the PIN hash and the passkeys. No lock can stop everything: keep your password and your phone's passcode to yourself.</p>
 
     <h2>Bank connections are read-only</h2>
     <p>Bank connections use official open-banking systems (such as PSD2 in Europe and the Consumer Data Right in Australia): you log in on <em>your bank's own page</em>, approve read-only access, and can revoke it at any time. Isar never receives or stores your bank credentials, and the connection cannot move money.</p>

@@ -53,10 +53,12 @@ begin
     if not forced then raise exception 'FAIL: Row Level Security is not forced'; end if;
     raise notice 'PASS: RLS enabled and forced';
 
-    select count(*) into policies from pg_policies where schemaname = 'public' and tablename = 'daily_snapshots';
+    -- PERMISSIVE policies let people in: exactly one. The app lock (20270102000000_app_lock.sql) adds a
+    -- RESTRICTIVE one, which can only keep people out, so it isn't counted.
+    select count(*) into policies from pg_policies where schemaname = 'public' and tablename = 'daily_snapshots' and permissive = 'PERMISSIVE';
     if policies <> 1 then raise exception 'FAIL: expected exactly 1 policy, found %', policies; end if;
     if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'daily_snapshots'
-                   and cmd = 'SELECT' and roles = '{authenticated}') then
+                   and permissive = 'PERMISSIVE' and cmd = 'SELECT' and roles = '{authenticated}') then
         raise exception 'FAIL: the only policy must be SELECT for authenticated';
     end if;
     raise notice 'PASS: exactly one policy, SELECT for authenticated';

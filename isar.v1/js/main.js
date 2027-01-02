@@ -67,8 +67,13 @@ function startApp() {
     // Coming back from a bank's approval page: save it, then pull the first balances, but only
     // once the online comparison is done (syncConnectedBanks waits for it), so a newer online
     // copy can't replace the accounts it adds.
-    const cloudCheck = startCloudSync();
-    Promise.all([cloudCheck, finishBankConnect()]).then(() => syncConnectedBanks());
+    // First of all: is the app lock on, turned on from another device (lock.js)? Then the page is
+    // already reloading to the lock screen, and a bank's one-time code is kept for after it.
+    checkLockOnOpen().then(open => {
+        if (!open) return;
+        const cloudCheck = startCloudSync();
+        Promise.all([cloudCheck, finishBankConnect()]).then(() => syncConnectedBanks());
+    });
     // Back in the app: read the banks again, unless that happened in the last 5 minutes. After
     // connecting a bank elsewhere (e.g. in Safari) it always reads, so the bank shows straight away.
     document.addEventListener('visibilitychange', () => { if (!document.hidden) appReturned(); });
@@ -87,14 +92,22 @@ function registerServiceWorker() {
 // --- Start-up: runs last, once every function and variable above exists ---
 // Nobody signed in: only the sign-in screen. Signing in reloads the page and lands here again.
 // Signed in for the first time: the app starts underneath and the setup screens show on top.
-initStorage();                          // your saved data, settings and accounts (storage.js)
+// App lock on: only the lock screen. Your data is loaded after the server says it's you (lock.js).
+function openApp() {
+    startApp();
+    if (needsSetup()) showSetup();
+}
+
+const START_LOCKED = needsUnlock();     // lock.js
+if (!START_LOCKED) initStorage();       // your saved data, settings and accounts (storage.js)
 initCloud();                            // what this device knows about the online copy (cloud.js)
 takeBankReturn();                       // back from a bank: keep its code until someone is signed in (bankconnect.js)
 watchSignIn();                          // checks the sign-in with Supabase, and handles links from Isar's emails
 registerServiceWorker();
-if (getSession()) {
-    startApp();
-    if (needsSetup()) showSetup();
+if (START_LOCKED) {
+    openThroughLock();
+} else if (getSession()) {
+    openApp();
 } else {
     showAuthScreen();
 }

@@ -23,6 +23,9 @@
 -- supabase/migrations/20261213000000_daily_snapshots.sql: read own rows only, server-only writes.)
 -- Limits on how many bank_connections rows one person can add, and how big each can be, are in
 -- supabase/migrations/20261213000100_daily_job_limits.sql (added on top; the policies here are unchanged).
+-- The app lock (PIN, Face ID) adds ONE more rule to each table, "app lock: unlocked sign-ins only", in
+-- supabase/migrations/20270102000000_app_lock.sql. It's restrictive: it can only keep a locked
+-- sign-in out, never let anyone in. Don't remove it; re-running this file leaves it alone.
 --
 -- Who uses what:
 --   bank_connections  api/bank-complete.js  insert, read (id, provider, session_id, bank_name), update
