@@ -15,7 +15,8 @@
 //   (a reload empties the page's memory, so nothing is left behind the lock screen).
 // The settings for it are in security.js.
 
-// What this device remembers: { on: true } and, while locking, { on: true, lockFirst: true }. Not a
+// What this device remembers: { on: true } and, while locking (or left with "Immediately"),
+// { on: true, lockFirst: true }. Not a
 // secret and not trusted: deleting it opens nothing. It only decides which screen shows first.
 function lockNoteKeyFor(session) {
     return 'isar.lock.v1.user-' + session.userId;
@@ -409,6 +410,7 @@ async function moveOldCopies(key, sealing) {
 
 // --- While the app is open ---
 let lockWatchStarted = false;
+let lockUnloading = false;               // the page is reloading or moving on by itself, not being left
 function startLockWatch(state) {
     lockWatching = true;
     applyLockState(state);
@@ -416,7 +418,9 @@ function startLockWatch(state) {
     lockWatchStarted = true;
     ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(type => document.addEventListener(type, noteLockActivity, { capture: true, passive: true }));
     document.addEventListener('visibilitychange', () => { if (document.hidden) lockAppLeft(); else lockAppReturned(); });
-    window.addEventListener('pageshow', e => { if (e.persisted) lockAppReturned(); });     // back from a bank's page
+    window.addEventListener('pageshow', e => { if (e.persisted) { lockUnloading = false; lockAppReturned(); } });   // back from a bank's page
+    // A reload or a move to another page says so first; leaving for another app or closing Isar doesn't.
+    window.addEventListener('beforeunload', () => { lockUnloading = true; });
     // Locked in another tab: this one locks with it.
     window.addEventListener('storage', e => {
         if (lockWatching && e.key === lockNoteKeyFor(AUTH_SESSION) && /lockFirst/.test(e.newValue || '')) reloadToLock();
@@ -486,7 +490,12 @@ function lockAppLeft() {
     if (!lockWatching) return;
     coverApp(true);
     lockLeftAt = Date.now();
-    if (lockState.idle_seconds === 0) lockHideTimer = setTimeout(lockNow, 250);
+    if (lockState.idle_seconds !== 0) return;
+    // "Immediately": note it on this device now, while the page still runs. An iPhone can freeze or
+    // close Isar before any timer or server call, and the server on its own keeps a sign-in open for
+    // up to a minute. With the note, the next opening locks first.
+    if (!lockUnloading) writeLockNote({ on: true, lockFirst: true });
+    lockHideTimer = setTimeout(lockNow, 250);
 }
 
 function lockAppReturned() {
@@ -495,6 +504,7 @@ function lockAppReturned() {
     if (lockTimeUp()) { recheckLock(); return; }
     // "Immediately", but the phone froze the app before its timer ran: lock now, still covered.
     if (lockState.idle_seconds === 0 && lockLeftAt && Date.now() - lockLeftAt > 250) { lockNow(); return; }
+    if (lockState.idle_seconds === 0) writeLockNote({ on: true });     // back within a blink: not left after all
     coverApp(false);
 }
 

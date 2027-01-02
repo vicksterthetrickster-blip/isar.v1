@@ -264,6 +264,44 @@ test('"Immediately": leaving covers at once, and locks even if the phone froze t
     stop(app);
 });
 
+test('"Immediately": closed by the phone before any timer runs, the next opening still locks', async () => {
+    const { app } = lockApp({ storage: { [DATA_KEY]: await sealed(MONEY), [NOTE_KEY]: '{"on":true}' }, state: { ...OPEN, idle_seconds: 0 } });
+    app.initCloud();
+    await app.openThroughLock();
+    app.lockAppLeft();
+    const note = app.localStorage.getItem(NOTE_KEY);
+    assert.match(note, /lockFirst/, 'noted at once, not after the timer');
+    read(app, 'clearTimeout(lockHideTimer)');               // the phone closed Isar: the timer never runs
+
+    // Reopened within the minute the server still calls "open": it's told to lock before it's asked.
+    const again = lockApp({ storage: { [DATA_KEY]: stored(app), [NOTE_KEY]: note } });
+    let locked = false;
+    again.seen.answers.state = () => (locked ? LOCKED : { ...OPEN, idle_seconds: 0 });
+    Object.defineProperty(again.seen.answers, 'app_lock_lock', { get: () => { locked = true; return { ok: true }; } });
+    again.app.initCloud();
+    await again.app.openThroughLock();
+    assert.equal(again.seen.opened, 0);
+    assert.equal(again.seen.elements['lock-pin'].hidden, false, 'asks for the PIN');
+    stop(app);
+});
+
+test('"Immediately": back within a blink, or the page reloading itself, doesn\'t lock', async () => {
+    const { app, seen } = lockApp({ storage: { [DATA_KEY]: await sealed(MONEY), [NOTE_KEY]: '{"on":true}' }, state: { ...OPEN, idle_seconds: 0 } });
+    app.initCloud();
+    await app.openThroughLock();
+    app.lockAppLeft();
+    app.lockAppReturned();
+    assert.doesNotMatch(app.localStorage.getItem(NOTE_KEY), /lockFirst/);
+    assert.equal(seen.elements['lock-cover'].hidden, true);
+
+    read(app, 'lockUnloading = true');                      // what beforeunload does on a reload
+    app.lockAppLeft();
+    assert.doesNotMatch(app.localStorage.getItem(NOTE_KEY), /lockFirst/);
+    read(app, 'clearTimeout(lockHideTimer)');
+    assert.equal(seen.reloads, 0);
+    stop(app);
+});
+
 test('another tab without the key can\'t put a readable copy over the encrypted one', async () => {
     const copy = await sealed(MONEY);
     const { app, seen } = lockApp({ storage: { [DATA_KEY]: JSON.stringify(MONEY) }, state: OFF });
