@@ -179,14 +179,15 @@ create or replace function isar_private.pin_problem(p_pin text) returns text
     language plpgsql immutable set search_path = ''
 as $$
 begin
-    if p_pin is null or p_pin !~ '^[0-9]{6,12}$' then return 'pin_shape'; end if;
+    if p_pin is null or p_pin !~ '^[0-9]{4,6}$' then return 'pin_shape'; end if;
     if (select count(distinct d) from regexp_split_to_table(p_pin, '') as digits(d)) < 3        -- 000000, 121212
        or position(p_pin in '012345678901234567890123') > 0                                     -- 123456
        or position(p_pin in '321098765432109876543210') > 0                                     -- 654321
-       or p_pin ~ '^(...)\1+$' or p_pin ~ '^(....)\1+$'                                         -- 123123
+       or p_pin ~ '^(...)\1+$' or p_pin ~ '^(..)\1+$'                                           -- 123123
        or p_pin ~ '^(.)\1(.)\2(.)\3$'                                                           -- 112233
        or p_pin = reverse(p_pin)                                                                -- 123321
-       or p_pin in ('102030', '135790', '246810', '147258', '258147', '147852', '159357', '159753', '357159', '741852', '789456', '963852', '147369') then
+       or p_pin in ('102030', '135790', '246810', '147258', '258147', '147852', '159357', '159753', '357159', '741852', '789456', '963852', '147369',
+                    '2580', '0852', '1004', '2001', '13579', '97531', '24680', '08642') then    -- down the keypad, common 4 and 5 digit PINs
         return 'pin_easy';
     end if;
     return null;
@@ -205,7 +206,7 @@ begin
     select * into v_lock from isar_private.app_lock where user_id = p_user for update;
     if not found or not v_lock.enabled then return 'not_on'; end if;
     if v_lock.pin_dead or v_lock.pin_hash is null then return 'pin_dead'; end if;
-    if coalesce(p_pin, '') ~ '^[0-9]{6,12}$' then
+    if coalesce(p_pin, '') ~ '^[0-9]{4,6}$' then
         if extensions.crypt(p_pin, v_lock.pin_hash) = v_lock.pin_hash then
             update isar_private.app_lock set failed_attempts = 0 where user_id = p_user;
             return 'ok';

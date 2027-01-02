@@ -49,6 +49,14 @@ test('a PIN check waits its turn, counts every wrong guess, and never undoes the
     assert.match(sql, /extensions\.gen_salt\('bf', 11\)/);
 });
 
+test('a PIN is 4 to 6 digits, the same in the database and in the app', () => {
+    assert.match(body('isar_private.pin_problem'), /p_pin !~ '\^\[0-9\]\{4,6\}\$' then return 'pin_shape'/);
+    assert.match(body('isar_private.check_pin'), /'\^\[0-9\]\{4,6\}\$'/);
+    const app = ['isar.v1/js/lock.js', 'isar.v1/js/security.js', 'isar.v1/index.html'].map(f => readFileSync(new URL('../' + f, import.meta.url), 'utf8')).join('\n');
+    assert.ok(!/\{6,12\}|6 to 12|maxlength="12"|length < 12/.test(app), 'no old 6 to 12 digit rule is left');
+    assert.ok(app.includes('A PIN is 4 to 6 digits.') && app.includes('input.value.length < 6'));
+});
+
 test('changing anything about the lock uses up a fresh proof; a new PIN after "forgot" needs the password', () => {
     for (const name of ['app_lock_change', 'app_lock_disable', 'app_lock_remove_passkey', 'app_lock_challenge']) assert.match(body('public.' + name), /take_proof/, name);
     for (const name of ['app_lock_setup', 'app_lock_reset_pin']) assert.match(body('public.' + name), /not isar_private\.fresh_password\(\)/, name);

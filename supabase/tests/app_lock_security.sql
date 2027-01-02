@@ -99,10 +99,15 @@ begin
     perform set_config('request.jwt.claims', link2, true);
     if public.app_lock_setup('739146', 300, 604800) ->> 'code' is distinct from 'password_needed' then raise exception 'FAIL: an emailed sign-in counted as the password'; end if;
     perform set_config('request.jwt.claims', fresh1, true);
-    foreach pin in array array['000000', '123456', '654321', '121212', '123123', '112233', '123321', '147258'] loop
+    foreach pin in array array['000000', '123456', '654321', '121212', '123123', '112233', '123321', '147258',
+                                '0000', '1234', '4321', '1212', '1221', '2580', '12321'] loop
         if public.app_lock_setup(pin, 300, 604800) ->> 'code' is distinct from 'pin_easy' then raise exception 'FAIL: the easy PIN % was accepted', pin; end if;
     end loop;
-    if public.app_lock_setup('7391', 300, 604800) ->> 'code' is distinct from 'pin_shape' then raise exception 'FAIL: a 4-digit PIN was accepted'; end if;
+    if public.app_lock_setup('739', 300, 604800) ->> 'code' is distinct from 'pin_shape' then raise exception 'FAIL: a 3-digit PIN was accepted'; end if;
+    if public.app_lock_setup('7391462', 300, 604800) ->> 'code' is distinct from 'pin_shape' then raise exception 'FAIL: a 7-digit PIN was accepted'; end if;
+    reset role;                          -- pin_problem is private: only the owner may call it
+    if isar_private.pin_problem('7391') is not null or isar_private.pin_problem('73914') is not null then raise exception 'FAIL: a good 4 or 5 digit PIN was refused'; end if;
+    set local role authenticated;
     r := public.app_lock_setup('739146', 300, 604800);
     if r ->> 'ok' is distinct from 'true' or r ->> 'open' is distinct from 'true' or coalesce(r ->> 'device_key', '') = '' then raise exception 'FAIL: could not turn the lock on: %', r - 'device_key'; end if;
     if (select count(*) from public.user_data) <> 1 then raise exception 'FAIL: the sign-in that turned it on should be open'; end if;

@@ -23,7 +23,7 @@ function securityRowHTML(icon, title, sub, onclick, extra) {
 
 function pinInputHTML(id, label, autocomplete) {
     return '<label class="form-label">' + escapeHTML(label) +
-        '<input id="' + id + '" class="form-input" type="password" inputmode="numeric" autocomplete="' + (autocomplete || 'off') + '" maxlength="12"></label>';
+        '<input id="' + id + '" class="form-input" type="password" inputmode="numeric" autocomplete="' + (autocomplete || 'off') + '" maxlength="6"></label>';
 }
 
 async function openSecurity() {
@@ -95,7 +95,7 @@ function openTurnOnLock() {
     openInfoScreen('Turn on app lock',
         '<form class="info-form" onsubmit="submitTurnOnLock(event)" novalidate>' +
             '<label class="form-label">Your Isar password<input id="lock-on-password" class="form-input" type="password" autocomplete="current-password"></label>' +
-            pinInputHTML('lock-on-pin-1', 'Choose a PIN (6 to 12 digits)') +
+            pinInputHTML('lock-on-pin-1', 'Choose a PIN (4 to 6 digits)') +
             pinInputHTML('lock-on-pin-2', 'Type the PIN again') +
             '<label class="form-label">Auto-lock<select id="lock-on-idle" class="form-select">' + choiceOptionsHTML(IDLE_CHOICES, 300) + '</select></label>' +
             '<label class="form-label">Timed log out<select id="lock-on-logout" class="form-select">' + choiceOptionsHTML(LOGOUT_CHOICES, 604800) + '</select></label>' +
@@ -157,7 +157,7 @@ async function submitProofPin(event) {
     const input = document.getElementById('proof-pin');
     const pin = input.value;
     await runLockStep(event.target, 'security-error', async () => {
-        if (!/^\d{6,12}$/.test(pin)) throw new Error(LOCK_MESSAGES.pin_shape);
+        if (!/^\d{4,6}$/.test(pin)) throw new Error(LOCK_MESSAGES.pin_shape);
         input.value = '';
         await prove({ action: 'pin', pin: pin });
     });
@@ -193,7 +193,7 @@ function openChangePin() {
     askForProof('To choose a new PIN.', async () => {
         openInfoScreen('Change PIN',
             '<form class="info-form" onsubmit="submitChangePin(event)" novalidate>' +
-                pinInputHTML('new-pin-1', 'New PIN (6 to 12 digits)') +
+                pinInputHTML('new-pin-1', 'New PIN (4 to 6 digits)') +
                 pinInputHTML('new-pin-2', 'Type the new PIN again') +
                 '<p class="auth-error" id="security-error" role="alert" hidden></p>' +
                 '<button class="auth-btn primary" type="submit">Save new PIN</button>' +

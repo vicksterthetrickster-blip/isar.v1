@@ -77,8 +77,8 @@ const LOCK_MESSAGES = {
     sign_in: 'Sign in again first.',
     password_needed: 'Enter your password first.',
     password_wait: 'Your password was changed in the last 24 hours. For safety, a new PIN can only be set a day after that. Your current PIN and Face ID still work.',
-    pin_shape: 'A PIN is 6 to 12 digits.',
-    pin_easy: 'That PIN is too easy to guess. Avoid runs like 123456, repeats and patterns.',
+    pin_shape: 'A PIN is 4 to 6 digits.',
+    pin_easy: 'That PIN is too easy to guess. Avoid runs like 1234, repeats and patterns.',
     pin_dead: 'Too many wrong PINs. Sign in with your password to choose a new one.',
     already_on: 'The app lock is already on.',
     not_on: 'The app lock is off.',
@@ -219,14 +219,14 @@ function pressPinKey(button) {
     const input = document.getElementById('lock-pin-input');
     const key = button.dataset.key;
     if (key === 'back') input.value = input.value.slice(0, -1);
-    else if (input.value.length < 12) input.value += key;
+    else if (input.value.length < 6) input.value += key;
 }
 
 async function submitLockPin(event) {
     event.preventDefault();
     const input = document.getElementById('lock-pin-input');
     const pin = input.value;
-    if (!/^\d{6,12}$/.test(pin)) return showLockError('lock-error', LOCK_MESSAGES.pin_shape);
+    if (!/^\d{4,6}$/.test(pin)) return showLockError('lock-error', LOCK_MESSAGES.pin_shape);
     input.value = '';                    // the PIN stays on screen and in memory no longer than needed
     await runLockStep(event.target, 'lock-error', () => unlockWith({ action: 'pin', pin: pin }));
 }
@@ -302,7 +302,7 @@ async function submitLockPassword(event) {
 // Both boxes, checked against each other here; whether the PIN is good enough is the database's call.
 function readNewPin(firstId, secondId) {
     const first = document.getElementById(firstId).value, second = document.getElementById(secondId).value;
-    if (!/^\d{6,12}$/.test(first)) throw new Error(LOCK_MESSAGES.pin_shape);
+    if (!/^\d{4,6}$/.test(first)) throw new Error(LOCK_MESSAGES.pin_shape);
     if (first !== second) throw new Error('The two PINs aren\'t the same.');
     return first;
 }

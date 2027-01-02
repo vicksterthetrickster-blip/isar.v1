@@ -697,7 +697,7 @@
                 <p class="auth-sub lock-heading" id="lock-sub"></p>
                 <div id="lock-pin-entry" class="lock-entry">
                     <!-- inputmode="none": the keypad below is used instead of the phone's keyboard -->
-                    <input class="auth-input auth-code" id="lock-pin-input" type="password" inputmode="none" autocomplete="off" maxlength="12" aria-label="PIN">
+                    <input class="auth-input auth-code" id="lock-pin-input" type="password" inputmode="none" autocomplete="off" maxlength="6" aria-label="PIN">
                     <div class="pin-pad" role="group" aria-label="Keypad">
                         <button type="button" data-key="1" onclick="pressPinKey(this)">1</button>
                         <button type="button" data-key="2" onclick="pressPinKey(this)">2</button>
@@ -733,9 +733,9 @@
             <form id="lock-newpin" class="auth-view" hidden onsubmit="submitLockNewPin(event)" novalidate>
                 <button type="button" class="auth-back" onclick="showPinView()" aria-label="Back">‹</button>
                 <h1 class="auth-heading">Choose a new PIN</h1>
-                <p class="auth-sub">6 to 12 digits. Not your phone's passcode or a birthday.</p>
-                <input class="auth-input auth-code" id="lock-newpin-1" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="New PIN" placeholder="New PIN">
-                <input class="auth-input auth-code" id="lock-newpin-2" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="New PIN again" placeholder="Again">
+                <p class="auth-sub">4 to 6 digits. Not your phone's passcode or a birthday.</p>
+                <input class="auth-input auth-code" id="lock-newpin-1" type="password" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="New PIN" placeholder="New PIN">
+                <input class="auth-input auth-code" id="lock-newpin-2" type="password" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="New PIN again" placeholder="Again">
                 <p class="auth-error lock-error" id="lock-newpin-error" role="alert" hidden></p>
                 <button class="auth-btn primary" type="submit">Save and open Isar</button>
             </form>
